@@ -5,7 +5,7 @@
 **Control link:** **Asynchronous serial + ground from the Song Manager** *(decided 2026-10-03; protocol unspecified)*. This module is **not on Case 1's I2C bus** — see [Inter-Case Interconnect](inter-case-interconnect.md). The previously proposed I2C slave address 11 is **moot**.
 **Clock:** External **+5 V** 24 PPQN input on the CLOCK IN jack (rising edge, interrupt-driven) — ✅ the level is stated in the manual as of 2026-10-06 and matches the 5 V-side conditioning already drawn. ✅ **The clock comes from Case 1 through a 6N138 opto** *(decided 2026-10-06)* — tapped from Case 1's clock splitter, barrier at the Case 2 end, injected on the jack terminal internally; see [the circuit](16-channel-sequencer-hardware.md#isolated-clock-from-case-1--the-hand-wired-6n138-board). ⚠️ It must **not** be patched from Case 1's Tempo module into the CLOCK IN jack — see [open question 6](#open-questions)
 **Reset:** External pulse on RESET jack
-**MIDI:** 1× MIDI IN (DIN), 2× MIDI OUT (DIN, duplicated), USB MIDI **host** for internally mounted synths (min 3 devices, via hub)
+**MIDI:** 1× MIDI IN (DIN), 2× MIDI OUT (DIN — **MIDI OUT 1** and **MIDI OUT 2**, duplicated), USB MIDI **host** for internally mounted synths (min 3 devices, via a **Goobay GB-74456** hub). ✅ **Every MIDI message goes to all three outputs** *(2026-10-11)* — USB, OUT 1 and OUT 2 all carry the same stream; there is no per-track port routing. See [MIDI Ports and Routing](#midi-ports-and-routing)
 **Serial (debug):** 115200 baud USB
 
 **Status — 2026-10-03:**
@@ -44,13 +44,15 @@ Panel: 399.3 × 399.3 mm (Kosmo, 16 columns at 25 mm pitch).
 | Bottom | Rotary encoders (with push switch) — step parameters | 12 | — |
 | Bottom | 7-segment display windows | 15 (42 digits) | — |
 | Bottom edge | CLOCK IN, RESET (3.5 mm jacks) | 2 | — |
-| Bottom edge | MIDI IN, MIDI OUT A, MIDI OUT B (DIN) | 3 | — |
+| Bottom edge | MIDI IN, MIDI OUT 1, MIDI OUT 2 (DIN) | 3 | — |
 
 **Totals for the schematic:** 160 buttons, **160 RGB LEDs = 480 driven elements** (16 LEDs × 3 anodes on each of 10 boards), 12 encoders + 12 encoder push switches, 42 seven-segment digits. All 10 row boards are the same PCB *and* the same population — one LED part number throughout. See [the hardware doc](16-channel-sequencer-hardware.md).
 
 ⚠️ Driven on a MAX7219, each LED gives **7 on/off colours, not a full gamut** — there is no per-segment PWM, and the three dies share one current setting, so mixed colours need firmware frame dithering to look right. If the UI depends on precise colour, read the colour-mixing section of the hardware doc before committing.
 
 **No USB cutout is needed on the panel.** USB host is for internally mounted synths only; external gear connects on the DIN sockets. The panel SVG as drawn is complete.
+
+⚠️ **The two DIN outputs are named `MIDI OUT 1` and `MIDI OUT 2`** *(2026-10-11, from the human)*. This document previously called them **OUT A / OUT B**, and the [hardware doc](16-channel-sequencer-hardware.md) and the schematic still do — `MIDI OUT A` = **`J31`** = **OUT 1**, `MIDI OUT B` = **`J17`** = **OUT 2**. ❓ **Not verified:** whether the panel SVG and the [user manual](16-channel-sequencer-user-manual.md) label them 1/2 or A/B — neither was renamed in this pass, since renaming the schematic's designators was not asked for. Check the artwork before it is cut.
 
 ### Step-Parameter Section
 
@@ -280,9 +282,9 @@ per-channel state, so a swap is `machineType = x; validate(ch); reset(rt)`.
 | Settled | |
 |---|---|
 | **Nothing is constructed or destructed** | There is no instance to create, so the manual's word *"created"* has no mechanical consequence to interpret. No heap anywhere, therefore no leak; no per-channel object, therefore no stale pointer mid-press |
-| **No second copy of the step data** | The channel's **2 KiB** stays where it is and the new machine reinterprets it through `validate()`. ⚠️ **Two corrections, 2026-10-09.** This row previously read "≈ 32 KB … per channel", which is the size of a *part*, not a channel — a channel is 128 steps × 16 B = **2 KiB**. And the memory argument no longer carries any weight: the [memory model](#memory-model--decided) already keeps a second copy of the **whole song** in PSRAM with 7 MiB spare, so cost is not what rules out a rollback copy |
+| **No second copy of the step data** | The channel's **2 KiB** stays where it is and the new machine reinterprets it through `validate()`. ⚠️ **Two corrections, 2026-10-09.** This row previously read "≈ 32 KB … per channel", which is the size of a *part*, not a channel — a channel is 128 steps × 16 B = **2 KiB**. ⚠️ **Updated 2026-10-11:** the memory argument still carries no weight, but the reason changed — PSRAM no longer holds a second song copy at all, so what rules out a rollback copy is that **nothing in the model keeps one**, not that it would be too expensive. ~7.5 MiB of the chip is spare |
 | **Runtime state is dropped, not migrated** | `reset(rt)` clears the cursor, counters and phases in `ChannelRuntime` (RAM2). Nothing from the old machine's runtime can leak into the new one, which was the subtle risk in the stateful version |
-| **Therefore no undo** | Without a copy there is nothing to restore, so the swap is committed the moment green is released. ⚠️ **The PSRAM baseline is not a substitute** *(2026-10-09)*: it holds the **last-saved** song, not the pre-swap state, so reverting to it would throw away every unsaved edit on that channel and not just the machine change. The decision therefore stands on that ground rather than on memory cost |
+| **Therefore no undo** | Without a copy there is nothing to restore, so the swap is committed the moment green is released. ⚠️ **Firmer as of 2026-10-11:** the PSRAM baseline this row used to argue against **no longer exists** — the only last-saved state is on the card. Rolling back would mean an SD re-read that throws away every unsaved edit on that channel, not just the machine change, so the conclusion is unchanged and the ground for it is stronger, not weaker |
 
 ❓ **What is still open is the step data: does `validate()` clear to defaults, or clamp in place?** Both
 cost the same memory, so the criterion does not choose between them. ⚠️ Note what the combination implies:
@@ -450,7 +452,9 @@ codes as the three-character strings and let the display do what it can.
 stronger than the earlier rule, which gave the envelope precedence only when one was actually
 running: CC7 is now never available to a step's CC slots, whatever the envelope is set to.
 
-⚠️ **DIN bandwidth ceiling.** MIDI DIN carries ~3,125 bytes/s, so a 10-point ramp costs 30 bytes ≈ **9.6 ms of port time per step, per track**. At 120 BPM a 16th-note step is 125 ms, so one enveloped track uses ~8 % of the port, four use ~31 %, and roughly **twelve simultaneous DIN volume envelopes would saturate it** — before counting notes and clock. The internal synths on USB have no comparable limit, so prefer USB-routed tracks for heavy envelope use, and treat this as the number to revisit if DIN timing ever feels loose.
+⚠️ **DIN bandwidth ceiling.** MIDI DIN carries ~3,125 bytes/s, so a 10-point ramp costs 30 bytes ≈ **9.6 ms of port time per step, per track**. At 120 BPM a 16th-note step is 125 ms, so one enveloped track uses ~8 % of the port, four use ~31 %, and roughly **twelve simultaneous volume envelopes would saturate it** — before counting notes and clock. Treat this as the number to revisit if DIN timing ever feels loose.
+
+❗ **As of 2026-10-11 this is a hard global limit, and the escape hatch is gone.** This note used to end: *the internal synths on USB have no comparable limit, so prefer USB-routed tracks for heavy envelope use*. That advice depended entirely on `midiPort` — a track could be sent to USB **instead of** the DIN. With [per-track routing removed](#midi-ports-and-routing), **every** track's envelope ramps go out both DIN sockets as well as to USB, so the ~12-envelope ceiling now applies to the whole instrument unconditionally and **cannot be dodged by choosing a port**. ⚠️ **Nothing here has been measured.** The mitigation is now a firmware one — thinning ramp points, or coalescing CC7 updates per output tick — not a routing choice. Recorded as a consequence of the routing decision, not as a new decision.
 
 ### CC
 
@@ -610,7 +614,6 @@ SequencerPart
     │   ├── trigger:     uint8_t   (condition code)
     │   └── flags:       uint8_t   (step active, …)
     ├── midiChannel: uint8_t  (1–16, defaults to the channel's own number)
-    ├── midiPort:    uint8_t  (0 = DIN out, 1..N = USB host device slot)
     ├── divider:     uint8_t  (1, 2, 4, 8, 16, 32, 64)
     ├── lastStep:    uint8_t  (1–128 — the panel’s LENGTH; the same field)
     ├── volume:      uint8_t  (channel level — the green VOLUME label)
@@ -623,23 +626,34 @@ SequencerPart
 | Unit | Bytes | |
 |---|---|---|
 | `Step` | 4 notes + velocity + length + envelope + 3×2 CC + program + trigger + flags = **16** | |
-| `Channel` | 128 × 16 = 2,048 step bytes **+ 8 channel-level bytes** = **2,056** | 2.01 KiB |
-| **`Part`** | 16 × 2,056 = **32,896** | **32.1 KiB** |
-| Song (16 parts) | 16 × 32,896 = **526,336** | **514 KiB** |
+| `Channel` | 128 × 16 = 2,048 step bytes **+ 7 channel-level bytes** = **2,055** | 2.01 KiB |
+| **`Part`** | 16 × 2,055 = **32,880** | **32.1 KiB** |
+| Song (16 parts) | 16 × 32,880 = **526,080** | **513.8 KiB** |
 
-The 8 channel-level bytes are `machineType`, `midiChannel`, `midiPort`, `divider`, `lastStep`, `volume`,
+The 7 channel-level bytes are `machineType`, `midiChannel`, `divider`, `lastStep`, `volume`,
 `scale` and `enabled`. ⚠️ They are easy to drop from the arithmetic, and dropping them is exactly what
 produced the "32 KiB per part / 512 KiB per song" figures that briefly stood here — those count the step
 array only. **Corrected 2026-10-09**; the document's original "≈ 32.9 KB / ≈ 526 KB" were right, in
 decimal kB.
 
-⚠️ **Guard the layout with `static_assert`** — `sizeof(Step) == 16`, `sizeof(Channel) == 2056`. The
+✅ **`midiPort` was removed 2026-10-11** (it was the 8th byte, `0 = DIN out, 1..N = USB host slot`).
+Every MIDI message now goes to **USB, OUT 1 and OUT 2 alike**, so there is nothing for a per-channel
+port field to select — see [MIDI Ports and Routing](#midi-ports-and-routing). A `Channel` is therefore
+**2,055 B, not 2,056**, and every figure below moved with it.
+
+❓ **2,055 is odd, and that is a firmware-time choice this document is not making.** Every field is still
+`uint8_t`, so there is genuinely no padding and the `static_assert` below holds at 2,055. But if a future
+field ever wants 16-bit alignment, re-adding the freed byte as an explicit `reserved` to get back to an
+even **2,056** costs nothing today and would avoid a save-format migration later. Recorded as an option,
+not a decision.
+
+⚠️ **Guard the layout with `static_assert`** — `sizeof(Step) == 16`, `sizeof(Channel) == 2055`. The
 moment one field becomes `uint16_t` the compiler inserts alignment padding, and both the RAM budget and
 the save-file format shift underneath.
 
-❓ **A micro-optimisation, while the struct is still on paper.** Placing all 8 channel-level bytes
-**before** `step[128]`, rather than one in front and seven behind 2 KiB of steps, keeps the per-tick
-header read inside a single cache line for the same 2,056 bytes. Free if serialisation stays explicit, as
+❓ **A micro-optimisation, while the struct is still on paper.** Placing all 7 channel-level bytes
+**before** `step[128]`, rather than one in front and six behind 2 KiB of steps, keeps the per-tick
+header read inside a single cache line for the same 2,055 bytes. Free if serialisation stays explicit, as
 the Song Manager's text song files are. A firmware-time choice, not a decision for this document.
 
 The full per-tier budget is in [Memory Model](#memory-model--decided) below.
@@ -660,16 +674,23 @@ chosen. Not needed for the four scales being built first.
 
 ### Memory Model — decided
 
-✅ **Three tiers, decided 2026-10-09.** The SD card is touched **only** on song load and song save;
-PSRAM holds the whole song twice; the clock path reads a copy of the active part in on-chip RAM. This
+✅ **Three tiers, decided 2026-10-09; revised 2026-10-11 to a single song copy.** The SD card is touched
+on song load and song save **and on the channel discard gesture**; PSRAM holds **one** copy of the song,
+the working song; the clock path reads a copy of the active part in on-chip RAM. This
 **supersedes** two earlier readings of this document — that each part is loaded from SD on the master's
 instruction, and that playback reads step data out of `EXTMEM`. Neither is true under this model.
 
+✅ **The baseline song copy was dropped 2026-10-11** (from the human). The earlier model held the song
+**twice** in PSRAM — a working copy and a last-saved baseline. There is now **only the working song**:
+load, save and discard all act on it, and with no master connected it is still the working song that is
+being edited. ⚠️ **The memory saving is not the point and is not worth much on its own** — it frees
+513.8 KiB of an 8 MiB chip that already had ~7 MiB spare. What it does change is the discard gesture,
+which loses its source: see [What dropping the baseline costs](#-what-dropping-the-baseline-costs).
+
 | Tier | Holds | Size | Touched when |
 |---|---|---|---|
-| **SD card** | `song_<index>` — the whole 16-part song | 514 KiB per song | **Only** on the master's LoadSong / SaveSong |
-| **PSRAM (`EXTMEM`)** | **Working song** — 16 parts, live state | 514 KiB | Part write-back, load, save |
-| | **Baseline song** — last-saved state | 514 KiB | Load, save, discard |
+| **SD card** | `song_<index>` — the whole 16-part song | 513.8 KiB per song | The master's LoadSong / SaveSong, **and the channel discard gesture** |
+| **PSRAM (`EXTMEM`)** | **Working song** — 16 parts, live state. **The only copy** *(2026-10-11)* | 513.8 KiB | Part write-back, load, save |
 | **On-chip RAM** | **Active part** — all 16 channels | 32.1 KiB | Every step; this is what `pulse()` reads |
 | | Second part buffer *(see [OQ 37](#raised-by-the-manuals-2026-10-06-revision))* | 32.1 KiB | Filled on `SetPartIndex` |
 | | `ChannelRuntime rt[16]` | ~4 KiB | Every pulse |
@@ -679,22 +700,22 @@ instruction, and that playback reads step data out of `EXTMEM`. Neither is true 
 | | Bytes | |
 |---|---|---|
 | Step | 16 | |
-| Channel | 128 × 16 + 8 channel-level bytes = **2,056** | 2.01 KiB |
-| Part | 16 × 2,056 = **32,896** | 32.1 KiB |
-| Song | 16 × 32,896 = **526,336** | 514 KiB |
+| Channel | 128 × 16 + 7 channel-level bytes = **2,055** | 2.01 KiB |
+| Part | 16 × 2,055 = **32,880** | 32.1 KiB |
+| Song | 16 × 32,880 = **526,080** | 513.8 KiB |
 
-Resident total: **1,052,672 B — 1.00 MiB of the 8 MiB PSRAM (12.5 %)** for the two song copies, leaving
-~7 MiB spare, and **69,888 B (68.3 KiB) of on-chip RAM** for two part buffers plus `ChannelRuntime`.
+Resident total: **526,080 B — 0.50 MiB of the 8 MiB PSRAM (6.3 %)** for the single song copy, leaving
+~7.5 MiB spare, and **69,856 B (68.2 KiB) of on-chip RAM** for two part buffers plus `ChannelRuntime`.
 
 **What the clock path actually reads per tick**, which is the figure that justifies the RAM tier at all:
 worst case is all 16 channels advancing on the same 24 PPQN tick — 16 × `Step` = 256 B, plus the channel
-header fields (`divider`, `lastStep`, `enabled`, `midiChannel`, `midiPort`) for each, ~128 B. **About
-384 B, a dozen 32-byte cache lines.** Trivial in volume; it was the *random, latency-bound* access
+header fields (`divider`, `lastStep`, `enabled`, `midiChannel`) for each, 64 B. **About 320 B, ten
+32-byte cache lines.** Trivial in volume; it was the *random, latency-bound* access
 pattern that made PSRAM the wrong home, never the bandwidth.
 
 #### ⚠️ Why all 16 parts cannot simply live in RAM
 
-The question is worth recording because the answer is not "it is close". A 16-part song is **514 KiB**,
+The question is worth recording because the answer is not "it is close". A 16-part song is **513.8 KiB**,
 and the Teensy 4.1's 1 MiB of on-chip RAM is **two separate pools**, not one allocation. Measured from a
 compile on this board (`free for local variables` / `free for malloc/new`):
 
@@ -703,7 +724,7 @@ compile on this board (`free for local variables` / `free for malloc/new`):
 | **RAM1 DTCM** | **448 KiB** — 64 KiB of the 512 KiB FlexRAM went to ITCM for code | stack, every ordinary global |
 | **RAM2 OCRAM** | **512 KiB** | `DMAMEM` allocations |
 
-514 KiB of parts **exceeds the whole of RAM2**, and splitting the array across both pools leaves no
+513.8 KiB of parts **exceeds the whole of RAM2**, and splitting the array across both pools leaves no
 usable margin once the real firmware's other consumers are counted — 4×
 `MIDIDevice_BigBuffer` for USB host, SD buffers, the 128-LED RGB frame buffers, the MAX7219 chains and
 the stack, none of which are in the figures above. **One part in RAM, the song in PSRAM, is therefore
@@ -719,11 +740,11 @@ not a compromise — it is the only arrangement that fits.**
 | | Now | If ALT becomes per-step |
 |---|---|---|
 | `Step` | 16 B | 28 B |
-| `Channel` | 2,056 B | 3,592 B |
-| `Part` | 32,896 B | 57,472 B (56.1 KiB) |
-| Song | 514 KiB | 898 KiB |
-| PSRAM, both copies | 1.00 MiB of 8 | 1.75 MiB of 8 |
-| On-chip, two buffers + runtime | 68.3 KiB | ~116 KiB |
+| `Channel` | 2,055 B | 3,591 B |
+| `Part` | 32,880 B | 57,456 B (56.1 KiB) |
+| Song | 513.8 KiB | 897.8 KiB |
+| PSRAM, one copy | 0.50 MiB of 8 | 0.88 MiB of 8 |
+| On-chip, two buffers + runtime | 68.2 KiB | ~116 KiB |
 
 So the model **survives it comfortably** in both tiers — but it nearly doubles the step record, and it is
 the only open question that changes the budget materially. Nothing should treat 16 bytes as settled until
@@ -739,13 +760,13 @@ never addresses `EXTMEM` at all. PSRAM is backing store, not the play source.
 
 | Event | Action |
 |---|---|
-| Master `LoadSong(n)` | SD `song_<n>` → PSRAM **working and baseline**; copy part 0 → RAM |
-| Master `SetPartIndex(p)` | **Write the live RAM part back to the PSRAM working copy first**, then copy part *p* PSRAM → RAM |
+| Master `LoadSong(n)` | SD `song_<n>` → PSRAM **working song**; copy part 0 → RAM |
+| Master `SetPartIndex(p)` | **Write the live RAM part back to the PSRAM working song first**, then copy part *p* PSRAM → RAM |
 | UI edit (edit mode) | Mutates the **RAM** copy, selected channel only |
-| Edit mode ends | Write the RAM part back to the PSRAM working copy |
-| Channel discard gesture | Copy that channel PSRAM **baseline** → working → RAM. **No SD read** |
-| Master `SaveSong(n)` | PSRAM working → baseline, then baseline → SD `song_<n>` |
-| **No master connected** | Song 1, part 0. Editing is allowed and lives in RAM/PSRAM; **no SD write ever happens** |
+| Edit mode ends | Write the RAM part back to the PSRAM working song |
+| Channel discard gesture | **Re-read that channel from SD `song_<n>`** → PSRAM working song → RAM. ⚠️ **This is an SD read** — see [What dropping the baseline costs](#-what-dropping-the-baseline-costs) |
+| Master `SaveSong(n)` | PSRAM working song → SD `song_<n>` |
+| **No master connected** | Song 1, part 0. Editing is allowed and lives in RAM/PSRAM; **no SD write ever happens**. ❗ Discard may therefore have no source at all — see [What dropping the baseline costs](#-what-dropping-the-baseline-costs) |
 
 ✅ **SD writes are master-commanded only — decided 2026-10-09.** Edit-mode exit writes the RAM part back
 to the **PSRAM working copy and nothing else**. The card is written **only** on the master's `SaveSong`,
@@ -775,12 +796,49 @@ commander, or is explicitly developer-only, is **not decided here** — see
 does not restrict, and auto-loading would make the module usable standalone — but it is not what the
 decision says, so it is recorded as open rather than assumed.
 
+#### ⚠️ What dropping the baseline costs
+
+The baseline copy existed for exactly one reason: it was the source for the manual's **channel discard
+gesture** (*discard changes since the last save*). With a single song copy there is no in-memory
+last-saved state, so discard has to re-read that channel from the card.
+
+| | Before (two PSRAM copies) | Now (one copy, 2026-10-11) |
+|---|---|---|
+| Discard source | PSRAM baseline | **SD `song_<n>`** |
+| Card touched during programming | **Never** | **Yes, on every discard** |
+| Discard cost | ~2 KiB PSRAM→PSRAM→RAM copy, microseconds | A seek + 2,055 B read from the card |
+| Dirty-tracking needed | No | No |
+
+⚠️ **This reverses a correction made on 2026-10-09.** Both this document and the
+[machines doc](16-channel-sequencer-machines.md#-stateless-machines--one-instance-per-type-all-state-in-the-channel)
+were changed that day *from* "re-read the part from SD" *to* "copy from the PSRAM baseline", and "the card
+is never touched during programming" was written down as a property of the model. **That claim is no
+longer true.** Flagged here rather than quietly deleted, because it was recorded as a benefit.
+
+⚠️ **Discard becomes a card read next to the clock path.** 2,055 B is trivial in volume, but an SD read
+has unbounded latency, so it must happen **in the loop and never in the clock ISR** — the same rule the
+part-swap copy already follows. Unlike the part swap, **this one has not been measured.**
+
+❗ **Discard may have no source at all.** Two already-recorded decisions combine badly:
+
+1. With **no master connected**, the module sits on song 1, part 0 and **never writes the card**.
+2. ❓ Whether it *reads* `song_1` at boot in that state is **still open** (recorded below).
+
+If it does not auto-load, the working song starts empty, nothing has ever been saved under that index,
+and discard has no last-saved state to return to. ⚠️ **This is a behavioural gap, not an implementation
+detail** — and it is precisely the state the module is in during bring-up, since Case 1's end of the link
+is not fitted. The smallest coherent options are that discard becomes a **no-op (or an error flash)**
+when the card holds no song for the current index, or that the module **auto-loads `song_1` at boot**,
+which would also settle the open question above. ❗ **Not decided here** — recorded as
+[OQ 38](#raised-by-the-humans-2026-10-11-inputs) for the human, because choosing either one would be
+inventing a decision.
+
 ⚠️ **The write-back on part change is a consequence of the model, not part of the human's statement of
 it.** Edits live in the RAM buffer, so an incoming `SetPartIndex` would otherwise overwrite them
 silently. The trigger is therefore **part change or edit-mode exit, whichever comes first**, and it
 targets PSRAM, not SD. Recorded here as the smallest rule that makes the model coherent.
 
-✅ **Timing — measured 2026-10-09, and the risk is closed.** The part swap is a 32.1 KiB (32,896 B)
+✅ **Timing — measured 2026-10-09, and the risk is closed.** The part swap is a 32.1 KiB (32,880 B)
 PSRAM→RAM copy that must finish inside one step interval. The tightest case is divider 1 at high tempo: a 16th note at
 200 BPM is **75 ms**, so the copy needs better than **0.44 MB/s**. The full `teensy41_psram_memtest`
 sweep on this board moved **912 MiB** — 57 patterns, each writing 8 MiB and reading back 8 MiB with
@@ -810,6 +868,12 @@ baseline → working **with no SD read**. ⚠️ Note what the Song Manager does
 assume otherwise: it keeps **no RAM-resident copy** and performs **no swap on programming start/end** —
 `onProgrammingStarted` only logs. It edits `EXTMEM` in place, because it never reads step data on a
 tick. This module does, which is the entire reason for the third tier.
+
+⚠️ **As of 2026-10-11 this module no longer follows the Song Manager's two-copy pattern.** The Song
+Manager does keep a working copy *and* a baseline in `EXTMEM`, and `onProgrammingCancelled` is what uses
+it. This module keeps **one** copy, so the precedent still supports the *tiering* argument but **not** the
+discard/cancel mechanism — there the two modules now deliberately differ, and the Song Manager's code
+should not be read as a template for discard.
 
 ---
 
@@ -927,7 +991,10 @@ stops being fine at the case boundary.
 
 ## MIDI Ports and Routing
 
-Each of the 16 channels is assigned **one output port + one MIDI channel**.
+✅ **Every MIDI message goes to every output — decided 2026-10-11** (from the human). There is **no
+per-channel output port**. The same stream is sent to the **USB host devices**, **MIDI OUT 1** and
+**MIDI OUT 2** alike, and a channel is addressed by its **MIDI channel number alone**. This is what
+removed the `midiPort` field from the [data model](#data-model).
 
 ✅ **Channels default to the matching MIDI channel** *(user manual, 2026-10-05)* — sequencer channel
 1 sends and receives on MIDI channel 1, channel 2 on MIDI channel 2, and so on. The assignment is
@@ -935,11 +1002,24 @@ editable per channel from the green-hold layer.
 
 | Port | Purpose | Direction | Transport |
 |------|---------|-----------|-----------|
-| **DIN OUT A + B** | External gear. **One logical port** — B duplicates A for patching convenience | Out | 31250 baud, one hardware UART driving both sockets |
+| **MIDI OUT 1 + OUT 2** | External gear. **One logical port** — OUT 2 duplicates OUT 1 for patching convenience | Out | 31250 baud, one hardware UART driving both sockets |
 | **DIN IN** | Note entry (see below) | In | 31250 baud, opto-isolated |
 | **USB host slots 1..N** | Internally mounted synths (min 3) | Out / in | Second Teensy USB port, via internal hub |
 
-Because OUT A and OUT B carry identical data, the DIN side is **16 destinations** (one per MIDI channel), not 32. Internally mounted USB devices add 16 channels each.
+⚠️ **The whole output side is one logical port — 16 destinations in total, not 16 per output.** This
+paragraph used to end "Internally mounted USB devices add 16 channels each", which was true while
+`midiPort` existed and **is now false**. Because OUT 1, OUT 2 and every USB device all receive the
+identical stream, the instrument addresses exactly **16 destinations**, one per MIDI channel, across all
+outputs combined.
+
+⚠️ **Two internal synths set to the same MIDI channel will both play.** With no port field there is
+nothing for the sequencer to disambiguate with, so the three internal synths must be set to **distinct,
+non-overlapping MIDI channels**. That is a setting **on each synth**, which this module cannot read,
+enforce or display. ❓ Whether the UI should indicate anything about it is not specified.
+
+✅ **This simplifies the output path rather than complicating it:** one event stream, built once per tick
+and written to three sinks, instead of a per-track fan-out decision. The cost is the
+[DIN bandwidth ceiling](#envelope), which every track now pays.
 
 Message order per step: **program change → CC messages → note-on(s)**. Note-off(s) follow after LENGTH.
 
@@ -964,7 +1044,9 @@ MIDIDevice_BigBuffer usbmidi4(myusb);   // spare — declare headroom now, it is
 
 `myusb.Task()` must be called regularly from the main loop. **This is a timing risk for a sequencer**: USB host processing must never delay clock handling or step output. Clock handling is interrupt-driven, but MIDI output scheduling in the loop must tolerate host-stack jitter.
 
-**Device identity must not depend on enumeration order.** Even with permanently installed synths, the three devices enumerate in a non-deterministic order at every power-up. A part stores each track's port assignment, so a track bound to "slot 2" could address the K-2 on one boot and the PRO-800 on the next. Bind ports to **VID:PID (or the device's product name)** and resolve slots after enumeration completes. `USBHost_t36` exposes `idVendor()`, `idProduct()` and `product()` on each device object for exactly this.
+✅ **The enumeration-order risk dissolved on 2026-10-11.** This paragraph used to read: *Device identity must not depend on enumeration order … a part stores each track's port assignment, so a track bound to slot 2 could address the K-2 on one boot and the PRO-800 on the next. Bind ports to VID:PID.* That hazard existed **only** because a track stored a port slot. With [every message going to every device](#midi-ports-and-routing), the order the three synths enumerate in **cannot misroute anything** — each receives the identical stream and responds to its own MIDI channel. No VID:PID binding is required.
+
+⚠️ **It is dissolved, not solved — and it returns the moment per-track routing does.** If a future revision reintroduces any per-track output selection, this hazard comes back in full; `USBHost_t36` exposes `idVendor()`, `idProduct()` and `product()` on each device object for exactly that purpose, which is why the method is kept on record here. ❓ It may still be worth resolving devices by product name purely so the **serial CLI can report which synths are present** — a diagnostics question, not a routing one.
 
 *The Teensy's own USB port is used for programming and the serial CLI only — the module is not a USB MIDI interface to a computer. That remains available later by changing **Tools → USB Type** to a `Serial + MIDI` variant, which does not affect the hardware.*
 
@@ -1201,7 +1283,37 @@ No panel connector. The host port feeds an **internally mounted hub**, which the
 
 **Buy a hub module first — revised 2026-09-17.** An earlier decision went straight to a custom PCB and recorded "off-the-shelf module: rejected". Reversed, because the two things that actually gate this design — reliable enumeration, and whether `myusb.Task()` disturbs step timing — are answered on the bench with a £2 module, not by fabbing a board. What buying costs is mechanical integration and long-term sourcing, and neither is knowable until the instrument is assembled.
 
-⚠️ **Buy one with an external 5 V input.** That single criterion removes the VHST question below instead of answering it: three wires to the Teensy, 5 V from the Kosmo rail through a 500 mA polyfuse. A custom board remains stage 2, built only if stage 1 shows a reason, and if built it stays off the ~300 mm master board — a 4-port hub means a high-speed hub IC, a crystal and five differential pairs. Buying criteria, chips to prefer and avoid, cabling and the two bench checks are in [`16-channel-sequencer-hardware.md`](16-channel-sequencer-hardware.md#stage-1--buy-a-hub-module); the stage-2 circuit follows it there.
+⚠️ **Buy one with an external 5 V input.** That single criterion removes the VHST question below instead of answering it. A custom board remains stage 2, built only if stage 1 shows a reason, and if built it stays off the ~300 mm master board — a 4-port hub means a high-speed hub IC, a crystal and five differential pairs. Buying criteria, chips to prefer and avoid, cabling and the two bench checks are in [`16-channel-sequencer-hardware.md`](16-channel-sequencer-hardware.md#stage-1--buy-a-hub-module); the stage-2 circuit follows it there.
+
+#### ✅ The hub is chosen — Goobay GB-74456 *(2026-10-11)*
+
+| | |
+|---|---|
+| Part | **Goobay GB-74456**, "4-port USB hub slim med kabel (USB-A)" — [av-connection.dk](https://www.av-connection.dk/?PNo=GB-74456) |
+| Downstream | **4 ports** — 1× USB 3.2 Gen 1 (5 Gbit/s) + 3× USB 2.0 (480 Mbit/s) |
+| Upstream | USB-A plug on a **captive integrated cable** |
+| Power | **External PSU, 5 V 4 A** *(stated by the human, 2026-10-11)* |
+| Enclosure | Aluminium shell, slim consumer form factor |
+| Hub IC | ❓ **Not published** |
+
+✅ **It satisfies the one criterion that mattered** — it is externally powered, so the Teensy's VHST pin
+stays unconnected and [the VHST question below](#-vusb--vin-and-the-kosmo-5-v-rail) stays closed rather
+than becoming a blocking bench measurement.
+
+⚠️ **But it diverges from two of this project's own recorded buying criteria**, both of which sit in the
+*avoid* column of the [stage-1 table](16-channel-sequencer-hardware.md#stage-1--buy-a-hub-module). Neither
+is likely fatal; both are now bring-up checks rather than settled facts:
+
+| Divergence | Why it was on the avoid list | What it means now |
+|---|---|---|
+| **It is a USB 3.x hub** | "Two logical hubs in one package, no benefit at MIDI rates" | A SuperSpeed hub exposes a **separate USB 2.0 hub** to a non-SuperSpeed host, and the Teensy 4.1 host is USB 2.0 — so only the 2.0 path should enumerate and the `Device_t`/`Pipe_t` budget is unchanged. ⚠️ **Untested against `USBHost_t36`.** This is now the **first** thing to check on the bench |
+| **It is a consumer hub in a shell** | "The PCB is not designed to be mounted" | Mechanical integration is unsolved: an aluminium shell and a captive cable, inside the case. ❓ Mounting method not specified |
+| **Hub IC unknown** | FE1.1s / GL850G / CH334F were preferred as proven | Cannot be checked against a datasheet in advance. Read the VID:PID off it once powered — `USBHost_t36` will print it |
+
+✅ **One genuine and substantial gain, which was not the reason for buying it.** Because the hub runs from
+its own 5 V 4 A brick, **the Kosmo 40 A rail no longer reaches the USB connectors at all** — see
+[USB Power](#usb-power--devices-self-power-but-vbus-must-still-be-present) below. That dissolves the
+hazard that made a 500 mA polyfuse mandatory, and it dissolves it properly rather than mitigating it.
 
 Confirmed from the official Teensy 4.1 schematic:
 
@@ -1215,31 +1327,67 @@ Because the port is internal and permanently wired, D+/D− can be a short cable
 
 The internal synths are mains-powered and draw no operating current from the host port. **That does not mean VBUS can be left unconnected.** A self-powered USB device is required to monitor VBUS and only assert its D+ pull-up when it sees host power — that is how it knows a host is attached. With VHST unconnected, the synths will simply never enumerate.
 
-**Decision: the hub's VBUS comes from the Kosmo 5 V bus.** The system's 5 V rail powers the internal hub, which then presents 5 V on its downstream ports so the synths detect a host and enumerate.
+✅ **Decision, revised 2026-10-11: the hub runs from its own external 5 V 4 A PSU.** This **supersedes**
+the earlier decision that "the hub's VBUS comes from the Kosmo 5 V bus". The chosen
+[Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) ships with its own brick, which powers
+the hub and presents 5 V on the downstream ports so the synths detect a host and enumerate.
 
 Wiring, and the one thing not to get wrong:
 
-- **Teensy host header → hub: D−, D+ and GND only.**
-- **Hub 5 V input → Kosmo 5 V rail**, through a **500 mA polyfuse**. This is why the bought module must have an external 5 V input.
-- ⚠️ **Leave the Teensy's VHST pin unconnected.** Do *not* tie the Kosmo rail to VHST — that would back-feed the output of the TPD3S014 power switch on the Teensy. Feed the hub directly from the rail instead.
-- ⚠️ **Meter a bought module before wiring it:** check whether its external 5 V pad is bridged to the upstream connector's VBUS pin. Cheap boards sometimes tie them with a diode or with nothing. If linked, VHST must stay unconnected — which it is anyway, so this check just confirms no surprise.
-- Grounds are already common through the module, which is what makes this safe.
-- Current is small: hub logic plus VBUS sensing, not device operating current.
-- ⚠️ **But a 40 A rail now reaches four USB connectors.** On a fabbed board, per-port current-limited switches are the protection. **On a bought module there are none, and the 500 mA polyfuse is the whole of the mitigation** — coarser, since one bad cable takes all four ports down, but it is what removes the 40 A from behind a shorted cable. Do not skip it. See [the rail hazard](16-channel-sequencer-hardware.md#-a-40-a-rail-reaching-usb-connectors).
+- **Teensy host header → hub: D−, D+ and GND only.** Unchanged — and now this is the *whole* of the
+  electrical connection between the module and the hub.
+- ✅ **Hub 5 V input → its own PSU.** **Not** the Kosmo rail. The 500 mA polyfuse that the previous
+  decision made mandatory is **no longer required**, because the rail is no longer in the path.
+- ⚠️ **This holds only if the host header's +5 V leg is left unconnected.** The schematic's `J20` is a
+  4-pin header with a `+5V` pin tied to the same net as the sixteen MAX7219s — i.e. the 40 A rail. With an
+  externally-powered hub that pin must be **left unpopulated / not wired**. If someone wires it anyway,
+  the 40 A hazard returns in full and the polyfuse becomes mandatory again. See
+  [the hardware doc](16-channel-sequencer-hardware.md#-a-40-a-rail-reaching-usb-connectors).
+- ⚠️ **Leave the Teensy's VHST pin unconnected.** Do *not* tie any 5 V source to VHST — that would
+  back-feed the output of the TPD3S014 power switch on the Teensy.
+- **GND must still be common** between the Teensy host header and the hub — it is the signal reference for
+  D+/D−, not optional. This is also what creates the ground loop discussed below.
+- Current drawn from the brick is small: hub logic plus VBUS sensing, not device operating current. The
+  [hardware doc's budget](16-channel-sequencer-hardware.md#power-budget) put this at **~0.15 A typical**,
+  so **4 A is roughly 25× what the load needs**.
 
-⚠️ **Commoning the grounds is also what creates a ground loop.** Each synth is mains-earthed through its own inlet *and* reaches the mixer on its audio ground; tying its USB ground to the sequencer adds a second path to the Kosmo chassis bolt. That loop sits beside the 40 A supply and shows up as hum — which is precisely what opto-isolated MIDI DIN exists to prevent, and what moving to USB gives up.
+⚠️ **The 40 A hazard is replaced by a 4 A one, not eliminated.** Four unprotected USB-A sockets now sit
+behind a 4 A supply instead of a 40 A one. That is a very large improvement and it is the right trade, but
+a pinched cable inside the case is still a short with 4 A behind it, and **the brick's own internal
+protection is now the entire mitigation** — this hub is not known to have per-port current limiting.
+❓ **Unverified:** whether the GB-74456 has per-port limiting or a single shared supply rail. Worth
+establishing, because it decides whether one bad cable takes down one port or all four.
+
+❗ **A third mains supply enters the instrument, and the hum log makes that worth checking.** Case 2 now
+has the Kosmo PSU, the three synths' own inlets, **and** the hub brick. ⚠️ **Do not assume it adds no
+earth path** — most small 5 V bricks are Class II (double-insulated, two-pin, no protective earth), which
+would add none, but that is a property of the specific unit and has **not been verified** here. Check for
+an earth pin before assuming. This matters because an
+[audio hum is already logged against Case 1](README.md) and the USB ground path below is one of the
+candidate loops.
+
+❓ **Where the brick's mains comes from is unspecified.** [`power-distribution.md`](power-distribution.md)
+covers the AC-01 fused IEC inlet and the 5 V rail; it does not account for a second mains-powered supply
+inside the enclosure. Needs settling before the case is wired — internal IEC distribution block, or a
+second external inlet.
+
+⚠️ **Commoning the grounds is also what creates a ground loop.** Each synth is mains-earthed through its own inlet *and* reaches the mixer on its audio ground; tying its USB ground to the sequencer adds a second path to the Kosmo chassis bolt. That loop shows up as hum — which is precisely what opto-isolated MIDI DIN exists to prevent, and what moving to USB gives up.
+
+⚠️ **The external brick changes this picture slightly, and not only for the better** *(2026-10-11)*. The loop no longer sits beside the 40 A supply, which helps. But the hub's ground is now referenced to **its own PSU** as well as to the Teensy header, so the number of ground paths meeting at the hub went **up**, not down. Whether that matters depends on the brick being Class II, which is [not yet verified](#usb-power--devices-self-power-but-vbus-must-still-be-present).
 
 **Decision: run without isolation, and if hum appears fit an inline full-speed USB isolator dongle** upstream of the hub (~£30–60, a finished product, no board work). An earlier version of this decision required laying out a split ground plane and a DNP isolator *now*, on the grounds that a split plane cannot be retrofitted. That is true of a board you fab, but it is not an argument for fabbing one — with a bought module the retrofit is buying a second bought thing. The in-case loop area is small and the hum already logged against this system more likely comes from the external Pi/UMC1820 path, so clear that first. See [the isolation barrier](16-channel-sequencer-hardware.md#the-isolation-barrier--build-it-in-populate-it-later).
 
-This arrangement also sidesteps the VUSB/VIN question below entirely — the hub never depends on VHST, so it works whether or not those pads are cut.
+This arrangement still sidesteps the VUSB/VIN question below entirely — the hub is fed from its own PSU and never depends on VHST, so it works whether or not those pads are cut.
 
 ### ⚠️ VUSB / VIN and the Kosmo 5 V Rail
 
 The module is powered from the Kosmo 5 V bus **and** will have a USB cable plugged into the Teensy whenever it is programmed or debugged over the serial CLI. PJRC is explicit that power must not be applied to VIN while a USB cable is in use, unless the **pair of pads on the underside of the Teensy is cut** to separate VUSB from VIN. **Cutting those pads is mandatory here** — record it as an assembly note on the schematic rather than leaving it as tribal knowledge.
 
-*Cutting the pads is still mandatory for the reason above (external power + a USB cable), but it does not affect USB host operation — the hub is fed from the Kosmo rail and never relies on VHST, so no bench measurement is needed.*
+*Cutting the pads is still mandatory for the reason above (external power + a USB cable), but it does not affect USB host operation — the hub is fed from its own 5 V 4 A PSU and never relies on VHST, so no bench measurement is needed.*
 
 ❓ **The question this avoids, recorded in case it ever matters:** after the pads are cut, is VHST still live with no USB cable attached? It depends on which side of the cut the host power switch sits, and `F1` being described as in "the USB input path" hints at the VUSB side but does not settle it. **Buying a hub with an external 5 V input means never needing the answer** — which is the point. A bus-powered module would make this a blocking measurement, because the failure mode is synths that enumerate on the bench and go silent in performance.
+
+✅ **Satisfied by the chosen part** *(2026-10-11)*. The [Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) has an external 5 V 4 A PSU, so this question stays closed and no measurement is needed. ⚠️ It reopens as a **blocking** measurement if the hub is ever swapped for a bus-powered one.
 
 A full hardware architecture pass — I/O budget, board split, and KiCad hierarchical sheet structure — follows this document.
 
@@ -1258,12 +1406,13 @@ A full hardware architecture pass — I/O budget, board split, and KiCad hierarc
 | MIDI IN | Note entry only — notes, length, velocity, by holding a step **or** by live recording. Not a clock source, not a thru |
 | DIN OUT A/B | Duplicated output for patching convenience — one logical port, one UART |
 | USB MIDI | **Host only**, for internally mounted synths (Behringer K-2, PRO-800, + spare). No panel socket; external gear uses DIN |
+| MIDI routing | ✅ **No per-track port** *(2026-10-11)* — every message goes to **USB, MIDI OUT 1 and MIDI OUT 2 alike**; a channel is addressed by MIDI channel number only. `midiPort` removed from the struct. ⚠️ **16 destinations in total, not 16 per output**, and the [DIN bandwidth ceiling](#envelope) now applies to every track with no USB escape hatch |
 | USB device count | Minimum 3 slots (declare 4 — spare slots cost nothing) |
-| USB power | Devices self-powered; **hub fed from the Kosmo 5 V rail through a 500 mA polyfuse**, Teensy VHST left unconnected. ⚠️ A 40 A rail reaching USB connectors needs current limiting: per-port switches on a fabbed board, **the polyfuse on a bought module — coarser but mandatory** |
-| USB hub form | **Bought module first** *(revised 2026-09-17)* — bare 4-port USB 2.0, FE1.1s or GL850G, **with an external 5 V input**. A custom PCB is stage 2, built only if bring-up shows a reason; if built, off the master board |
+| USB power | ✅ **Revised 2026-10-11** — devices self-powered; **the hub runs from its own external 5 V 4 A PSU**, not the Kosmo rail. Teensy VHST stays unconnected, and the `J20` **+5 V leg must be left unwired**. ✅ The 500 mA polyfuse is **no longer required**, because the 40 A rail no longer reaches the USB connectors. ⚠️ Four sockets still sit behind 4 A; ❓ per-port limiting in the GB-74456 unverified; ❓ the brick's mains feed is unspecified in [`power-distribution.md`](power-distribution.md) |
+| USB hub form | ✅ **Chosen 2026-10-11 — Goobay GB-74456**, 4-port (1× USB 3.2 + 3× USB 2.0), aluminium shell, captive USB-A cable, **external 5 V 4 A PSU**. ✅ Meets the one criterion that mattered (external 5 V). ⚠️ **Diverges from two recorded criteria** — it is a **USB 3.x** hub and a **consumer-shell** unit, both in the stage-1 *avoid* column, and its **hub IC is not published**. All three become bring-up checks; see [the hub](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11). A custom PCB remains stage 2 |
 | USB ground isolation | **None built in** *(revised 2026-09-17)* — if hum appears, fit an inline full-speed USB isolator dongle upstream of the hub. The earlier "split plane now, it cannot be retrofitted" argument applies to a fabbed board, and was not a reason to fab one |
 | Part storage | **Local SD card** on this module. Master sends song index, part index and transport only. ⚠️ The card is read and written **only** on LoadSong / SaveSong — never on a part change |
-| Memory model | **Three tiers** *(2026-10-09)*. SD on load/save only; **PSRAM holds the song twice** — working copy + last-saved baseline, **514 KiB** each; **one 32.1 KiB part resident in on-chip RAM** is what the clock path reads. All 16 parts in RAM is not an option: 514 KiB exceeds the whole of RAM2. Exact sizes: `Step` 16 B, `Channel` 2,056 B, `Part` 32,896 B, song 526,336 B. ✅ PSRAM validated 2026-10-09 — full memtest pass, 8 MB at 105.6 MHz. See [Memory Model](#memory-model--decided) |
+| Memory model | **Three tiers** *(2026-10-09, revised 2026-10-11)*. SD on load/save **and discard**; **PSRAM holds the song once** — the working song only, **513.8 KiB**; **one 32.1 KiB part resident in on-chip RAM** is what the clock path reads. All 16 parts in RAM is not an option: 513.8 KiB exceeds the whole of RAM2. Exact sizes: `Step` 16 B, `Channel` **2,055 B**, `Part` **32,880 B**, song **526,080 B**. ✅ PSRAM validated 2026-10-09 — full memtest pass, 8 MB at 105.6 MHz. ❗ **The baseline copy was dropped, which leaves the discard gesture reading from SD and possibly with no source at all** — see [What dropping the baseline costs](#-what-dropping-the-baseline-costs) and [OQ 38](#raised-by-the-humans-2026-10-11-inputs). See [Memory Model](#memory-model--decided) |
 | SD write policy | **Master-commanded only** *(2026-10-09)*. The card is written solely on the master's `SaveSong`, under the index that command carries; edit-mode exit and part changes write back to **PSRAM only**. With no Song Manager connected the module sits on **song 1, part 0** and never writes the card. ⚠️ Standalone edits therefore cannot be persisted at all — accepted, to remove any chance of a save landing under a stale index |
 | Control link | **Asynchronous serial + ground** to the Song Manager *(2026-10-03)*. Not on Case 1's I2C bus; address 11 moot. Both ends Teensy 4.1 at 3.3 V, so no level shifting. ⚠️ Protocol still unspecified, but see the three rows below |
 | Link semantics | **Inherited from the I2C instruction set unchanged** *(2026-10-06)*. ⚠️ Except load song / save song, which that set has no opcode for |
@@ -1334,7 +1483,7 @@ A full hardware architecture pass — I/O budget, board split, and KiCad hierarc
 
    With **2a** and **2e** set, the two that now gate the rest are **2c** (the keyword and field list — nothing can be written without it) and **2b** (whether a line carries a node id, which 2i may force anyway). ⚠️ Both are still cheaper to decide than to retrofit: changing either one breaks both ends at the same time.
 3. ✅ **Keeping the two SD cards in step — answered 2026-10-06: the Song Manager dictates the song number in the read and write commands.** This module has no "current song" of its own to drift, so no mismatch state exists. Files are keyed by the master's index, 1–99. Two consequences: a *"song not on this card"* reply joins the message set (OQ 2c), and **unsaved panel edits at a song switch** are now the only loose end — see OQ 34. See [Keeping the two cards in step](#keeping-the-two-cards-in-step--decided).
-4. **ALT layer contents** — 12 reserved per-step slots, none defined. ⚠️ **This is also the only open question that moves the memory budget** *(noted 2026-10-09)*: if the 12 slots become per-step storage at a byte each, `Step` goes 16 → 28 bytes, a part goes 32,896 → 57,472 B and a song 514 → 898 KiB. Both tiers absorb it, but nothing should treat the 16-byte step as settled until this is answered. See [Memory Model](#memory-model--decided).
+4. **ALT layer contents** — 12 reserved per-step slots, none defined. ⚠️ **This is also the only open question that moves the memory budget** *(noted 2026-10-09)*: if the 12 slots become per-step storage at a byte each, `Step` goes 16 → 28 bytes, a part goes 32,880 → 57,456 B and a song 513.8 → 897.8 KiB. Both tiers absorb it, but nothing should treat the 16-byte step as settled until this is answered. See [Memory Model](#memory-model--decided).
 5. **CC7 ramp fine-tuning** — 10 points per step is the starting value, to be adjusted by ear against DIN timing.
 6. ✅ **How the clock crosses — answered 2026-10-06: transport 6c, a 6N138 opto on a hand-wired board, tapped from Case 1's existing clock splitter.** The barrier sits at the **Case 2 end**: Case 1's ground travels in the cable (it is the TS sleeve at the Case 1 tap) but **dies on the LED cathode**, so no conductor is common to both grounds — land those same two wires on Case 2's CLOCK IN *jack* and its sleeve bonds the chassis instead. ⚠️ The Case 2 end of the cable must therefore be a connector that **cannot** be plugged into a patch jack. The output lands on the CLOCK IN jack's tip terminal internally through a series diode, needing **no main-board change** — the existing `D20` → 1 kΩ → HCT Schmitt conditioning still does its job. ✅ Best jitter of the three candidates and **no firmware change**: a real rising edge on Teensy pin 15, as drawn. Circuit, BOM, polarity audit and bring-up steps: [hardware doc](16-channel-sequencer-hardware.md#isolated-clock-from-case-1--the-hand-wired-6n138-board).
 
@@ -1379,7 +1528,13 @@ A full hardware architecture pass — I/O budget, board split, and KiCad hierarc
 31. ✅ **Edit mode with no clock — answered 2026-10-06: it is step editing.** Incoming notes go to the **held** step, and a note arriving with no step held and no clock is **discarded**. ⚠️ One reading flagged rather than decided: while the clock *is* running, a held step is taken to win over quantising. See [Modes](#modes).
 32. **Live recording's write rules — three of five answered** *(2026-10-06)*. ✅ A recorded note **activates** its step; it **merges** with the notes already there under the four-note limit (fifth replaces first); a tie goes to the **next** step, and past the last step it **wraps to step 1**. ❓ Still open: whether **velocity and length** are captured, and what live recording means on **drone, arpeggio and drum**, none of which has a plain per-step pitch. ⚠️ Note the consequence of merge + activate: **live recording can only add**, never remove — undoing a mistake is a hand gesture. See [Live recording](#live-recording).
 33. **Divider `64` at the extremes.** Added 2026-10-06: a step is four whole bars, a maximum gate is 102 bars, and a 128-step channel spans 512. Neither the gate scheduler nor the playhead indication has been thought through at that interval. See [Divider](#divider).
-34. ✅ **Unsaved panel edits when the master switches song — ownership answered 2026-10-09.** Falls out of OQ 3's answer: the Song Manager names the song, so it can select another one while this module holds edited-but-unsaved channels, and the manual's save/discard gestures are per *channel*, not per song. ✅ **Only the Song Manager can decide to switch song, therefore only the Song Manager decides what happens to unsaved work.** This module never second-guesses it: it holds no "unsaved" state and needs **no dirty-tracking, no prompt and no refusal path**. That is a genuine firmware simplification, not just a tidy division of labour. ❓ **What remains is the link protocol's business** (see [OQ 2c](#open-questions)): whether the master **always emits `SaveSong` before `LoadSong`** — the obvious default, costing one 514 KiB card write per song change and losing nothing — or deliberately discards. ⚠️ If the protocol stays silent the behaviour is **silent discard**, and the performance-time consequence is worth stating plainly: someone editing on the sequencer's panel loses that work the moment anyone changes song on the Song Manager, with no warning on either panel. ⚠️ **Consequence for Case 1:** the Song Manager's existing `onProgrammingEnded` is the natural hook to emit `SaveSong` across the link, but that module has no link code at all yet — so this is a requirement to carry into the protocol work, not a change to working firmware. See [Keeping the two cards in step](#keeping-the-two-cards-in-step--decided).
-35. ✅ **Stateless machines — ratified 2026-10-06.** Machines are pure behaviour: **5 singletons instead of 80 objects**, every call taking the channel it acts on, no non-const data members. ✅ It **dissolves M7** — with no instance lifetime there is no "created" to interpret, and a swap becomes `machineType = x; validate(ch)`. It also makes the manual's **discard** gesture free (a copy from the last-saved baseline, no undo copy — ⚠️ *corrected 2026-10-09: this said "reload the part from SD"; the baseline lives in PSRAM and discard never touches the card*), makes a save complete by construction, and makes a machine a pure function of (channel, pulse) → scheduled events. ⚠️ Memory is the *weakest* of those gains — ~4 KB on a board with 512 KB of RAM2. ⚠️ **One obligation, and it is a trap:** "all state in channels and steps" must not mean *in the part struct*, because that struct lives in `EXTMEM` and the clock path is forbidden PSRAM. Runtime state needs a **separate `ChannelRuntime rt[16]` in RAM2** — cursor, counters, CC7 ramp position, ratchet sub-counters, pending note-offs, the drone's three sine phases — leaving the `EXTMEM` struct purely persisted, which also keeps runtime values out of the save file. The `IMachine` interface is written in this form in the [machines doc](16-channel-sequencer-machines.md#-stateless-machines--one-instance-per-type-all-state-in-the-channel), and it closes machines-doc collision 7. ❓ The only remnant of M7 is whether `validate()` clears or clamps the step data.
-36. ✅ **The memory model — answered 2026-10-09: three tiers.** SD on load/save only, the song held **twice** in PSRAM (working + last-saved baseline, 514 KiB each), **one 32.1 KiB part resident in on-chip RAM** as the only thing the clock path reads. All 16 parts in RAM was considered and is not possible — 514 KiB exceeds the whole of RAM2. ⚠️ Exact sizes corrected 2026-10-09: `Step` 16 B, `Channel` **2,056 B** (the step array *plus* 8 channel-level bytes), `Part` **32,896 B**, song **526,336 B**. The briefly-stated 32 KiB / 512 KiB counted the step array only. See [Memory Model](#memory-model--decided). ✅ **The SD save trigger is answered too** *(2026-10-09)*: **writes to the card happen only on the master's `SaveSong`**, under the index that command carries. Edit-mode exit writes back to **PSRAM only**. With no master connected the module sits on **song 1, part 0** and never writes the card at all — which removes any possibility of saving under a stale index, at the accepted cost that standalone edits cannot be persisted. ❓ **Two sub-questions remain.** First, whether the **USB serial CLI** counts as an authorised commander for `LoadSong` / `SaveSong`, or is explicitly developer-only — this matters immediately, because Case 1's end of the link is not fitted, so until it is there is *no* way to persist anything. Second, whether "song 1" with no master means `song_1` is **loaded from the card at boot** or the module starts empty; a read is not restricted by this decision, but auto-loading is not what the decision says.
-37. ✅ **The part-swap copy budget — largely answered by measurement, 2026-10-09.** A part change copies 32.1 KiB (32,896 B) PSRAM→RAM and must complete inside one step interval; the tightest case is divider 1 at 200 BPM, a **75 ms** window needing better than **0.44 MB/s**. The full memtest sweep measured **~31 MiB/s aggregate** (912 MiB of write-plus-verify in 29.60 s) with per-word `volatile` access and a full cache flush every pass, so it is a floor — a 32.1 KiB part copies in **~1 ms, roughly 70× inside budget**. ❓ What remains is not the rate: whether the swap still wants **double buffering** (a second 32.1 KiB buffer filled on `SetPartIndex` and pointer-flipped on the step boundary, making the swap atomic rather than merely fast enough), and whether the buffers belong in DTCM or RAM2. Both are firmware-time choices now, not blockers. See [Memory Model](#memory-model--decided).
+34. ✅ **Unsaved panel edits when the master switches song — ownership answered 2026-10-09.** Falls out of OQ 3's answer: the Song Manager names the song, so it can select another one while this module holds edited-but-unsaved channels, and the manual's save/discard gestures are per *channel*, not per song. ✅ **Only the Song Manager can decide to switch song, therefore only the Song Manager decides what happens to unsaved work.** This module never second-guesses it: it holds no "unsaved" state and needs **no dirty-tracking, no prompt and no refusal path**. That is a genuine firmware simplification, not just a tidy division of labour. ❓ **What remains is the link protocol's business** (see [OQ 2c](#open-questions)): whether the master **always emits `SaveSong` before `LoadSong`** — the obvious default, costing one 513.8 KiB card write per song change and losing nothing — or deliberately discards. ⚠️ If the protocol stays silent the behaviour is **silent discard**, and the performance-time consequence is worth stating plainly: someone editing on the sequencer's panel loses that work the moment anyone changes song on the Song Manager, with no warning on either panel. ⚠️ **Consequence for Case 1:** the Song Manager's existing `onProgrammingEnded` is the natural hook to emit `SaveSong` across the link, but that module has no link code at all yet — so this is a requirement to carry into the protocol work, not a change to working firmware. See [Keeping the two cards in step](#keeping-the-two-cards-in-step--decided).
+35. ✅ **Stateless machines — ratified 2026-10-06.** Machines are pure behaviour: **5 singletons instead of 80 objects**, every call taking the channel it acts on, no non-const data members. ✅ It **dissolves M7** — with no instance lifetime there is no "created" to interpret, and a swap becomes `machineType = x; validate(ch)`. It also makes the manual's **discard** gesture cheap in *bookkeeping* — no undo copy and no dirty-tracking, because the channel struct holds all the state. ⚠️ **But it is no longer free, and the 2026-10-09 correction has been reversed** *(2026-10-11)*: that correction changed this from "reload the part from SD" to "copy from the PSRAM baseline", and **the baseline no longer exists**, so discard is an **SD read** again. ❗ It may also have **no source at all** in the no-master state — see [OQ 38](#raised-by-the-humans-2026-10-11-inputs). It still makes a save complete by construction, and makes a machine a pure function of (channel, pulse) → scheduled events. ⚠️ Memory is the *weakest* of those gains — ~4 KB on a board with 512 KB of RAM2. ⚠️ **One obligation, and it is a trap:** "all state in channels and steps" must not mean *in the part struct*, because that struct lives in `EXTMEM` and the clock path is forbidden PSRAM. Runtime state needs a **separate `ChannelRuntime rt[16]` in RAM2** — cursor, counters, CC7 ramp position, ratchet sub-counters, pending note-offs, the drone's three sine phases — leaving the `EXTMEM` struct purely persisted, which also keeps runtime values out of the save file. The `IMachine` interface is written in this form in the [machines doc](16-channel-sequencer-machines.md#-stateless-machines--one-instance-per-type-all-state-in-the-channel), and it closes machines-doc collision 7. ❓ The only remnant of M7 is whether `validate()` clears or clamps the step data.
+36. ✅ **The memory model — answered 2026-10-09: three tiers. Revised 2026-10-11 to one song copy.** SD on load, save **and discard**; the song held **once** in PSRAM (the working song, 513.8 KiB), **one 32.1 KiB part resident in on-chip RAM** as the only thing the clock path reads. All 16 parts in RAM was considered and is not possible — 513.8 KiB exceeds the whole of RAM2. ✅ **The baseline copy was dropped 2026-10-11** (from the human): load, save and discard all act on the working song, and with no master it is still the working song being edited. ⚠️ Exact sizes corrected 2026-10-09 and again 2026-10-11 after `midiPort` was removed: `Step` 16 B, `Channel` **2,055 B** (the step array *plus* **7** channel-level bytes), `Part` **32,880 B**, song **526,080 B**. The briefly-stated 32 KiB / 512 KiB counted the step array only. ❗ **Dropping the baseline is not free** — it leaves discard reading from the card and possibly sourceless; see [What dropping the baseline costs](#-what-dropping-the-baseline-costs) and OQ 38. See [Memory Model](#memory-model--decided). ✅ **The SD save trigger is answered too** *(2026-10-09)*: **writes to the card happen only on the master's `SaveSong`**, under the index that command carries. Edit-mode exit writes back to **PSRAM only**. With no master connected the module sits on **song 1, part 0** and never writes the card at all — which removes any possibility of saving under a stale index, at the accepted cost that standalone edits cannot be persisted. ❓ **Two sub-questions remain.** First, whether the **USB serial CLI** counts as an authorised commander for `LoadSong` / `SaveSong`, or is explicitly developer-only — this matters immediately, because Case 1's end of the link is not fitted, so until it is there is *no* way to persist anything. Second, whether "song 1" with no master means `song_1` is **loaded from the card at boot** or the module starts empty; a read is not restricted by this decision, but auto-loading is not what the decision says.
+37. ✅ **The part-swap copy budget — largely answered by measurement, 2026-10-09.** A part change copies 32.1 KiB (**32,880 B** as of 2026-10-11) PSRAM→RAM and must complete inside one step interval; the tightest case is divider 1 at 200 BPM, a **75 ms** window needing better than **0.44 MB/s**. The full memtest sweep measured **~31 MiB/s aggregate** (912 MiB of write-plus-verify in 29.60 s) with per-word `volatile` access and a full cache flush every pass, so it is a floor — a 32.1 KiB part copies in **~1 ms, roughly 70× inside budget**. ❓ What remains is not the rate: whether the swap still wants **double buffering** (a second 32.1 KiB buffer filled on `SetPartIndex` and pointer-flipped on the step boundary, making the swap atomic rather than merely fast enough), and whether the buffers belong in DTCM or RAM2. Both are firmware-time choices now, not blockers. See [Memory Model](#memory-model--decided).
+
+### Raised by the human's 2026-10-11 inputs
+
+38. ❗ **What does discard do when there is no last-saved state?** Dropping the PSRAM baseline *(2026-10-11)* makes the channel discard gesture an **SD re-read** of that channel from `song_<n>`. But two already-settled decisions collide with it: with **no master connected** the module never writes the card, and ❓ whether it *reads* `song_1` at boot in that state is still open (OQ 36). If it does not auto-load, the working song starts empty, nothing was ever saved, and **discard has nothing to return to**. ⚠️ **This is the state the module is in right now**, because Case 1's end of the link is not fitted. The smallest coherent options: discard becomes a **no-op or error flash** when the card has no song at the current index, or the module **auto-loads `song_1` at boot** (which would also answer OQ 36's second sub-question). ⚠️ Also unmeasured: an SD read has unbounded latency, so discard must run **in the loop, never in the clock ISR**. See [What dropping the baseline costs](#-what-dropping-the-baseline-costs).
+39. ⚠️ **The chosen hub diverges from this project's own buying criteria, and nothing has been bench-checked.** The [Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) ✅ satisfies the criterion that mattered (external 5 V 4 A PSU, so VHST stays unconnected and the 40 A rail leaves the USB connectors). ⚠️ But it is a **USB 3.x** hub and a **consumer-shell** unit — both in the stage-1 *avoid* column — and its **hub IC is not published**. Open: ❓ does it enumerate under `USBHost_t36` at all (first bench check); ❓ does it have per-port current limiting, or does one bad cable take all four ports down behind 4 A; ❓ how is an aluminium shell with a captive cable mounted inside the case; ❓ is the brick **Class II** (no protective earth), which decides whether it adds an earth path to the [already-logged hum](README.md); ❓ **where its mains comes from** — [`power-distribution.md`](power-distribution.md) does not account for a second mains supply inside the enclosure. ⚠️ **And one build rule that must not be lost:** the `J20` **+5 V leg must be left unwired**, or the 40 A rail reaches the hub again and the 500 mA polyfuse becomes mandatory after all.
+40. ⚠️ **The DIN bandwidth ceiling became a global limit, and it has never been measured.** Removing `midiPort` *(2026-10-11)* sends every message to USB **and** both DIN sockets, which deletes the "prefer USB-routed tracks for heavy envelope use" escape hatch that this document relied on. The ~**12 simultaneous volume envelopes** saturation figure now applies to the whole instrument unconditionally. ❓ Open: whether that ceiling is ever reached in practice, and if so whether the mitigation is **thinning ramp points** (currently 10 per step), **coalescing CC7 updates per output tick**, or reintroducing some form of per-track routing. ⚠️ The figure is arithmetic from the 31,250 baud line rate, **not a measurement**. See [Envelope](#envelope).

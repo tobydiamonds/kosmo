@@ -42,7 +42,7 @@ A board of depth *D* tilted θ off the panel normal projects `D · sin θ` into 
 | **Master + Bus** | 1 | **One board.** Teensy 4.1, I2C, clock/reset inputs, MIDI, level shifting, USB host header — *plus* the 10 fin connectors, daisy-chain routing and power distribution |
 | **Row** | 10 | **All ten identical, including population** — 16 RGB buttons/LEDs, 1 MAX7219, 2× 74HC165 |
 | **Step settings** | 1 | 12 encoders, 15 displays, flat behind the panel |
-| **USB host hub** | 0–1 | **Bought module first, not fabbed.** A 4-port USB 2.0 module with an external 5 V input covers this entirely; a custom ~40 × 50 mm board is stage 2, built only if stage 1 shows a reason. Either way **not on the master board** — see [USB Host Hub Board](#usb-host-hub-board) |
+| **USB host hub** | **0 — bought** | ✅ **Settled 2026-10-11: Goobay GB-74456**, 4-port, external 5 V 4 A PSU. No board is fabbed. A custom ~40 × 50 mm board remains stage 2, built only if bring-up shows a reason, and **never on the master board** — see [Bought](#-bought--goobay-gb-74456-2026-10-11) and [USB Host Hub Board](#usb-host-hub-board) |
 
 **Master and bus are one PCB — decided.** They were originally separate. Merging removes a ~17-pin interface (row-LED chain, button chain, rails, optional chain-integrity returns) and puts the MAX7219 level-shifting buffer (`U33`, 74AHCT125) at the head of the row chain with no connector between it and the fins. ✅ **`U33` is wired and verified** — see [MAX7219 level shifting](#-max7219-level-shifting). It works because the bus board is parallel to the panel: the merged board becomes the rearmost part of the module, so the Teensy's USB port and SD card end up the *most* accessible things in it rather than the least. See [Master + Bus Board](#master--bus-board).
 
@@ -862,7 +862,7 @@ Not a separate board — these live on the lobe of the [Master + Bus Board](#mas
 | MIDI OUT A + B | **One UART TX** through two independent series-resistor buffers — the outputs are duplicates | ✅ 220 Ω in all four legs (`R22`/`R23` +5 V, `R30`/`R67` driver). ⚠️ both driver legs still share `U12.4` |
 | MAX7219 level shifting | 74AHCT125 at 5 V | ✅ **`U33` wired and verified** — four channels, power unit on `/+5V`, all four `OE` tied low (⚠️ pin 13 via Teensy pad 34, not the `GND` net) |
 | 3.3 V supply | Bus-supplied; **no local LDO** | ✅ `/+3V3` from `J30.2`, kept separate from `/TEENSY_3V3` by design |
-| USB host | Header, **three wires only** — D−, D+, GND to the hub. VHST unconnected | ✅ `J20` 4-pin: +5 V, D−, D+, GND; VHST (pad 55) unconnected. ⚠️ **no polyfuse** |
+| USB host | Header, **three wires only** — D−, D+, GND to the hub. VHST unconnected | ✅ `J20` 4-pin: +5 V, D−, D+, GND; VHST (pad 55) unconnected. ✅ **No polyfuse needed** *(2026-10-11)* — the hub has its own 5 V 4 A PSU. ❗ **`J20.1` (+5 V) must be left unwired** |
 | SD card | Teensy 4.1's built-in slot — faces rearward on the lobe, reachable with the back cover off | ✅ nothing to draw |
 | Schmitt inverter | 74HCT14 | ⚠️ `U12` is a **`74HC14`**, not HCT — see below |
 
@@ -1264,31 +1264,69 @@ What is genuinely lost by buying is **mechanical integration and long-term sourc
 
 ### Stage 1 — buy a hub module
 
-⚠️ **Buy one with an external 5 V input.** This is the criterion that matters, because it removes the VHST unknown entirely rather than answering it: connect **only D+, D− and GND** to the Teensy header, feed the module's 5 V from the Kosmo rail through a **500 mA polyfuse**, and leave VHST unconnected. That is the same architecture as the custom board below, so anything learned in stage 1 transfers.
+⚠️ **Buy one with an external 5 V input.** This is the criterion that matters, because it removes the VHST unknown entirely rather than answering it: connect **only D+, D− and GND** to the Teensy header, power the module externally, and leave VHST unconnected. That is the same architecture as the custom board below, so anything learned in stage 1 transfers.
+
+#### ✅ Bought — Goobay GB-74456 *(2026-10-11)*
+
+| | |
+|---|---|
+| Part | **Goobay GB-74456**, 4-port slim USB hub with captive USB-A cable — [av-connection.dk](https://www.av-connection.dk/?PNo=GB-74456) |
+| Ports | 1× USB 3.2 Gen 1 (5 Gbit/s) + 3× USB 2.0 (480 Mbit/s) |
+| Power | ✅ **External PSU, 5 V 4 A** *(stated by the human)* |
+| Shell | Aluminium, consumer slim form factor |
+| Hub IC | ❓ **not published** |
+
+✅ **It meets the criterion above**, so the VHST unknown stays closed.
+
+✅ **And it changes the power architecture: the hub does NOT feed from the Kosmo rail.** It runs from its
+own brick. This **supersedes** the "5 V from the Kosmo rail through a 500 mA polyfuse" wiring stated above
+and repeated below, and it is a real improvement — see
+[the rail hazard](#-a-40-a-rail-reaching-usb-connectors).
+
+❗ **Build rule that replaces the polyfuse: leave `J20.1` unwired.** The connection to the hub is
+**D−, D+ and GND only**. `J20.1` is on the 40 A `+5V` net, so wiring it would reintroduce the exact hazard
+the external PSU removes, and the polyfuse would become mandatory again.
+
+⚠️ **Two of this project's own *avoid* criteria were accepted here, and neither has been bench-checked.**
+It is a **USB 3.x** hub and a **consumer hub in a shell** — both in the avoid column of the table below.
+A SuperSpeed hub presents a separate USB 2.0 hub to a USB 2.0 host, which the Teensy 4.1 is, so the 2.0
+path should be the one that enumerates and the `Device_t`/`Pipe_t` budget should be unchanged — but
+**that is reasoning, not a measurement**. Open items: ❓ does it enumerate under `USBHost_t36` at all;
+❓ does it have per-port current limiting; ❓ how does an aluminium shell with a captive cable mount inside
+the case; ❓ is the brick Class II (no protective earth); ❓ where does its mains come from. Tracked as
+[OQ 39](16-channel-sequencer.md#raised-by-the-humans-2026-10-11-inputs).
 
 **✅ This is what is drawn.** `J20` is a 4-pin header wired exactly to the stage-1 architecture:
 
 | `J20` | Net | Teensy |
 |---|---|---|
-| 1 | `+5V` (Kosmo rail) | — |
+| 1 | `+5V` (Kosmo rail) — ❗ **leave unwired** *(2026-10-11)*; the hub has its own PSU | — |
 | 2 | `Net-(J20-Pin_2)` | pad 56, `D−` |
 | 3 | `Net-(J20-Pin_3)` | pad 57, `D+` |
 | 4 | `GND` | pad 58, `GND` |
 
-VHST (pad 55) is unconnected. ⚠️ **But the polyfuse is missing.** There is no fuse, polyfuse or current-limiting part anywhere in the project — `J20.1` ties straight to the same `+5V` net as all sixteen MAX7219s, which is the 40 A rail. Four of the places this doc calls that mandatory are [Stage 1](#stage-1--buy-a-hub-module) (here), [A 40 A rail reaching USB connectors](#-a-40-a-rail-reaching-usb-connectors), [Parts](#parts) and the [per-port limiting note](#-datasheet-items-to-settle-before-layout). **One 500 mA polyfuse in series with `J20.1`** closes all four. It is a single 1206 footprint on a board that is not laid out yet.
+VHST (pad 55) is unconnected.
 
-A bus-powered module would work, but it puts the hub's supply on VHST — and after the VUSB/VIN pads are cut, whether VHST is still live with no USB cable attached is [an open question](16-channel-sequencer.md#usb-host-wiring--internal-only). Buying an externally-powered module means never having to find out.
+⚠️ **The polyfuse question — resolved differently on 2026-10-11, and the resolution is a build rule, not a part.** This paragraph previously read: *"the polyfuse is missing … `J20.1` ties straight to the same `+5V` net as all sixteen MAX7219s, which is the 40 A rail … one 500 mA polyfuse in series with `J20.1` closes all four."* That is still an accurate description of the schematic. But with an **externally-powered hub**, `J20.1` is **not used at all**, so:
 
-⚠️ **Meter the module before wiring it.** Check whether its external 5 V pad is simply bridged to the upstream connector's VBUS pin — cheap boards sometimes tie them with a diode or with nothing. If they are linked, VHST *must* stay unconnected, or the Kosmo rail back-feeds the output of the Teensy's TPD3S014 power switch.
+- ✅ **No polyfuse is required** — the rail never reaches the hub or its USB connectors.
+- ❗ **Instead, `J20.1` must be left unwired** (and ideally depopulated). This is cheaper than a polyfuse and strictly safer, but it is a **wiring discipline rather than a part**, which makes it easier to get wrong. Put it on the build checklist.
+- ⚠️ **If a future hub is ever bus-powered or rail-fed, the 500 mA polyfuse becomes mandatory again** and all four cross-references below come back into force: [Stage 1](#stage-1--buy-a-hub-module) (here), [A 40 A rail reaching USB connectors](#-a-40-a-rail-reaching-usb-connectors), [Parts](#parts) and the [per-port limiting note](#-datasheet-items-to-settle-before-layout).
+
+A bus-powered module would also have worked electrically, but it puts the hub's supply on VHST — and after the VUSB/VIN pads are cut, whether VHST is still live with no USB cable attached is [an open question](16-channel-sequencer.md#usb-host-wiring--internal-only). ✅ **The purchased hub is externally powered, so that question stays shut.**
+
+⚠️ **Metering the module's 5 V pad is no longer the relevant check**, since its supply is a sealed brick and `J20.1` is unwired. What replaces it: confirm with a meter that **`J20.1` really is unwired** before first power-on, and that the hub's GND and the Teensy header GND are common.
 
 | Buy | Avoid |
 |---|---|
-| **Bare 4-port module**, USB 2.0, with mounting holes and an external 5 V input | **USB 3.x** — two logical hubs in one package, no benefit at MIDI rates |
+| **Bare 4-port module**, USB 2.0, with mounting holes and an external 5 V input | **USB 3.x** — two logical hubs in one package, no benefit at MIDI rates. ⚠️ **The hub actually bought is USB 3.2** — exception accepted 2026-10-11, now a bench check, see [Bought](#-bought--goobay-gb-74456-2026-10-11) |
 | **FE1.1s** or **GL850G** — both thoroughly proven; **CH334F** fine and usually cheapest | **Combo hubs** with a built-in card reader or Ethernet — that peripheral is a real USB device and eats a `Device_t` and a `Pipe_t` for nothing |
 | **Two of them, different listings** — a few pounds each, and enumeration behaviour on no-name boards varies | **USB-C / PD / "fast charge"** — charge negotiation logic near a 5 V rail you control |
-| Vertically stacked or right-angle USB-A — routes far better inside a case than four sockets facing one way | Consumer hubs in a plastic shell, unless nothing else is available — better silicon, but the PCB is not designed to be mounted |
+| Vertically stacked or right-angle USB-A — routes far better inside a case than four sockets facing one way | Consumer hubs in a shell, unless nothing else is available — better silicon, but the PCB is not designed to be mounted. ⚠️ **The hub bought is a consumer unit in an aluminium shell** — exception accepted 2026-10-11; ❓ mounting unsolved |
 
 All of these are single-TT high-speed parts, and `USBHost_t36` accepts `bDeviceProtocol` 0, 1 and 2 (`hub.cpp:57`), so any of them enumerates.
+
+⚠️ **That guarantee does not extend to the hub actually bought**, whose IC is unpublished. `bDeviceProtocol` acceptance is why a USB 3.x hub's 2.0 side is *expected* to work, but it remains the **first thing to verify on the bench**.
 
 **Also order:** PJRC's USB host cable for Teensy 4.1 — it mates with the 5-pin header and terminates in a USB-A female socket. Using it closes out [the header pin order item](#-verify-the-header-pin-order-before-committing-the-footprint) without a continuity check, because the adapter comes from the people who define the pin order. Then an A-to-A cable (or solder the module's upstream directly to the PJRC cable's conductors), and four short A-to-B cables — most hardware synths use USB-B.
 
@@ -1369,7 +1407,19 @@ The mitigating factor is real: everything is inside one case, so the loop area i
 
 ### ⚠️ A 40 A rail reaching USB connectors
 
-In the bypassed configuration the hub's VBUS comes straight off the Kosmo 5 V bus, which is backed by a 40 A supply. A pinched cable or a bent USB-A shell inside the case is then a dead short with 40 A behind it, and a fuse alone lets a lot of energy through before it opens.
+✅ **Largely dissolved on 2026-10-11 — the hub has its own 5 V 4 A PSU.** The purchased
+[Goobay GB-74456](#-bought--goobay-gb-74456-2026-10-11) is externally powered, so provided `J20.1` is left
+unwired **the Kosmo rail does not reach the USB connectors at all**. This is a better outcome than the
+mitigations below, because it removes the hazard instead of bounding it. ⚠️ **Everything below becomes
+live again** if a bus-powered or rail-fed hub is ever substituted, or if `J20.1` is wired by mistake —
+which is why it is kept rather than deleted.
+
+⚠️ **What remains: 4 A, not 40 A.** Four unprotected USB-A sockets now sit behind a 4 A brick, against a
+load the [power budget](#power-budget) puts at ~0.15 A typical. A pinched cable inside the case is still a
+short, and **the brick's own internal protection is the whole of the mitigation** — ❓ this hub is not
+known to have per-port current limiting. A large improvement, not an elimination.
+
+In the *old* configuration — and in the stage-2 custom board if it is ever built — the hub's VBUS comes straight off the Kosmo 5 V bus, which is backed by a 40 A supply. A pinched cable or a bent USB-A shell inside the case is then a dead short with 40 A behind it, and a fuse alone lets a lot of energy through before it opens.
 
 1. **Fit the per-port current-limited switches.** They are the actual protection, not the fuse. They also stop one bad synth cable from collapsing the rail that is driving 1,600 LED dies.
    - ⚠️ **On a stage-1 bought module you do not get these**, and that is the one substantive objection to buying. Answer it at the upstream feed instead: the **500 mA polyfuse** in the module's 5 V input bounds the whole island to a current the rail can survive and a cable can survive being shorted at. It is coarser than per-port limiting — one bad cable takes all four ports down rather than one — but it removes the 40 A hazard, which is the part that matters.
@@ -1397,7 +1447,7 @@ The project's symbol and footprint agree on the 5-pin host header:
 
 **Or sidestep it: use PJRC's own host cable.** In [stage 1](#stage-1--buy-a-hub-module) the adapter comes from the vendor who defines the pin order, so nothing needs verifying. This item only becomes live again if a stage-2 board is fabbed with its own header footprint — and by then the cable itself is a reference to buzz against.
 
-*Risk here is low by construction — because VHST is not connected, a mis-order cannot put 5 V anywhere harmful. This is the one benefit of feeding the hub from the Kosmo rail that was not the reason for doing it.*
+*Risk here is low by construction — because VHST is not connected, a mis-order cannot put 5 V anywhere harmful. ✅ As of 2026-10-11 this is stronger still: with the hub on its own PSU and `J20.1` unwired, **no 5 V source is present on the host connection at all** — only D−, D+ and GND.*
 
 ### ⚠️ Datasheet items to settle before layout
 
@@ -1407,7 +1457,7 @@ Verify against the chosen hub IC's datasheet rather than from this doc:
 2. ❓ **Crystal load capacitors and tolerance.** 12 MHz for FE1.1s, 24 MHz for USB2514B — the two are not interchangeable.
 3. ❓ **The 1.8 V core rail** — FE1.1s regulates internally but the pin still needs its own decoupling, and it must not be fed externally.
 4. ❓ **Downstream port count strapping.** Some hub ICs need unused ports explicitly disabled, or they report a port that never populates and slow enumeration down.
-5. ❓ **Self-powered vs bus-powered descriptor strapping.** The hub is fed from the Kosmo rail, so it should describe itself as self-powered — a bus-powered descriptor advertises only 100 mA per port. Harmless here since the synths draw nothing, but get it right so it stays true if a bus-powered device is ever plugged in.
+5. ❓ **Self-powered vs bus-powered descriptor strapping.** *(Stage-2 item only.)* A rail- or PSU-fed hub should describe itself as self-powered — a bus-powered descriptor advertises only 100 mA per port. Harmless here since the synths draw nothing, but get it right so it stays true if a bus-powered device is ever plugged in. ⚠️ **On the bought GB-74456 this is not settable**, and whatever it reports is what the firmware will see; worth reading off the descriptor during bring-up rather than assuming.
 
 ### Firmware resource budget
 
@@ -1506,7 +1556,7 @@ Verified against the PJRC pinout card (`card11a_rev4`) and, as of 2026-09-18, ag
 | 27 | 19 | `/165_ENC_CLK` | SPI1 SCK1 | |
 | — | 46 | `/TEENSY_3V3` | 3V3 out | Feeds `R20` and `R24` only — **not** the `+3V3` rail |
 | — | 48 | `+5V` | VIN | |
-| — | 56, 57 | `J20` D−, D+ | USB host | Pad 55 (host 5 V) unconnected — hub fed from the Kosmo rail |
+| — | 56, 57 | `J20` D−, D+ | USB host | Pad 55 (host 5 V) unconnected — ✅ hub fed from **its own 5 V 4 A PSU** *(2026-10-11)*, not the Kosmo rail; `J20.1` unwired |
 
 **16 GPIO of 42 drawn, and the count stays there**: pin 15 takes the clock interrupt as pin 6 is released by the pass-through. Notably free after that: **6** (freed; the spare `U12` gate F could diode-OR a Teensy-generated clock onto `J18` if that is ever wanted), **12** (SPI MISO — still the right home for a `MAX_DOUT` return), **18/19** (released when the bus pair moved to 16/17), **26** (`MOSI1`, was `QUAD_SER_IN`), **28** (was `SW_DATA`; the switch chips cascade instead). Both CAN ports (22/23, 30/31), Wire2 (24/25) and every analog pin remain untouched.
 
@@ -1541,10 +1591,12 @@ Per MAX7219, only one DIG line is active at a time, so chip current ≈ (SEG lin
 | Row LEDs — 10 × MAX7219 (8 SEG × 22.5 mA, all 160 white) | **~1.8 A** | ~0.68 A |
 | Displays — 6 × MAX7219 (8 SEG × 22.5 mA, every digit `8`) | **~1.1 A** | ~0.60 A |
 | Teensy 4.1 @ 600 MHz | ~0.10 A | ~0.10 A |
-| Internal USB hub | ~0.5 A allowance | ~0.15 A |
+| Internal USB hub | ✅ **0 A from the Kosmo rail** *(2026-10-11)* — own 5 V 4 A PSU | **0 A** (was ~0.15 A) |
 | 3.3 V rail — '165s and pull resistors *(separate bus rail, not the 5 V total)* | ~0.05 A | ~0.04 A |
 | `U33` 74AHCT125, `U12`, MIDI OUT drivers, misc | ~0.05 A | ~0.03 A |
-| **Total** | **~3.5 A** | **~1.6 A** |
+| **Total** | **~3.0 A** | **~1.45 A** |
+
+✅ **Totals reduced 2026-10-11** — the internal USB hub's ~0.5 A allowance / ~0.15 A typical came off the Kosmo rail when the hub moved to its own 5 V 4 A PSU. Previously **~3.5 A / ~1.6 A**.
 
 Worst case assumes every LED white and every digit at `8`, which the UI will never do — but the rail should not care. **Feed on 16 AWG** (18 AWG is the bare minimum for 5 A) and size the copper and connector returns to match. The Kosmo bus has 40 A available, so this module is ~11 % of it; the constraint is local wiring and fusing, not the supply. Use multiple GND pins in each fin connector.
 

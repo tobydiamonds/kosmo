@@ -82,9 +82,15 @@ External Clock (24 PPQN) ──→ Song Manager (master) ──┬─ I2C (intra
 
 ### Data Flow Summary — Case 2
 
-The 16-Channel Sequencer **stores its own song data on its own SD card**, because a part is 32,896 B (≈ 32.9 kB) and streaming it is not viable at any bus speed here. At run time the master sends only **song index, part index and transport** across the link. The framing for that is not yet specified.
+The 16-Channel Sequencer **stores its own song data on its own SD card**, because a part is 32,880 B (≈ 32.9 kB) and streaming it is not viable at any bus speed here. At run time the master sends only **song index, part index and transport** across the link. The framing for that is not yet specified.
 
-Its memory model is **three tiers** *(decided 2026-10-09)*: the card is touched **only** on song load and save; PSRAM holds the whole song twice (working copy + last-saved baseline, 514 KiB each); and one 32.1 KiB part sits in on-chip RAM, which is the only thing the clock path reads. A part change is a PSRAM→RAM copy, not a disk read. **Writes to the card happen only on the master's save command** *(2026-10-09)* — with no Song Manager connected the module sits on song 1, part 0 and never writes the card, so nothing can be saved under a stale song index. ⚠️ The consequence is that standalone edits cannot be persisted at all, which matters during bring-up: Case 1's end of the link is not fitted yet. See [Memory Model](16-channel-sequencer.md#memory-model--decided).
+Its memory model is **three tiers** *(decided 2026-10-09, revised 2026-10-11)*: the card is touched on song load, song save **and the channel discard gesture**; PSRAM holds the song **once** (the working song, 513.8 KiB); and one 32.1 KiB part sits in on-chip RAM, which is the only thing the clock path reads. A part change is a PSRAM→RAM copy, not a disk read. **Writes to the card happen only on the master's save command** *(2026-10-09)* — with no Song Manager connected the module sits on song 1, part 0 and never writes the card, so nothing can be saved under a stale song index. ⚠️ The consequence is that standalone edits cannot be persisted at all, which matters during bring-up: Case 1's end of the link is not fitted yet.
+
+✅ **The last-saved baseline copy was dropped 2026-10-11** — load, save and discard all act on the one working song. ❗ **This is not purely a simplification:** the discard gesture loses its in-memory source and becomes an SD read, and in the no-master state it may have **no source at all**. See [What dropping the baseline costs](16-channel-sequencer.md#-what-dropping-the-baseline-costs) and [Memory Model](16-channel-sequencer.md#memory-model--decided).
+
+✅ **MIDI output is send-to-all** *(2026-10-11)* — every message goes to the USB host synths, MIDI OUT 1 and MIDI OUT 2 alike, so there is no per-track port field and the instrument addresses **16 destinations in total**, one per MIDI channel. ⚠️ The side effect is that the DIN bandwidth ceiling (~12 simultaneous volume envelopes) now applies to every track with no USB escape hatch.
+
+✅ **The USB hub is bought: Goobay GB-74456** *(2026-10-11)*, 4-port with an **external 5 V 4 A PSU** — which takes the 40 A rail off the USB connectors entirely, provided the `J20` +5 V leg is left unwired. ⚠️ It is a USB 3.x consumer-shell unit with an unpublished hub IC, all three against this project's own buying criteria; enumeration, mounting and the brick's earthing are bring-up checks.
 
 ### I2C Protocol — intra-case only
 

@@ -239,7 +239,7 @@ assertable in tests: its output is a schedule, not a side effect.
 `pulse()` work happens in the loop, so a long iteration delays but never reorders. `pulse()`
 allocates nothing, touches no SD, and keeps its hot state out of `EXTMEM` — PSRAM is on QSPI and
 does not belong in the clock path. ✅ **Since 2026-10-09 that rule is satisfied by construction, not by
-discipline:** the active part — 32,896 B, 32.1 KiB — is **copied into on-chip RAM** and `pulse()` reads *that* copy,
+discipline:** the active part — 32,880 B, 32.1 KiB — is **copied into on-chip RAM** and `pulse()` reads *that* copy,
 never `EXTMEM`. PSRAM holds the song as backing store only. See
 [Memory Model](16-channel-sequencer.md#memory-model--decided). A machine's own state is a step cursor, a
 pulse counter and some trigger counters.
@@ -259,7 +259,7 @@ channel it acts on, and **no non-const data members anywhere**.
 | Gain | |
 |---|---|
 | **It dissolves the machine-swap question** | Collision 7 and [main doc M7](16-channel-sequencer.md#selecting-a-channels-machine) exist because a machine *instance* has a lifetime — hence "created", hence fresh-vs-reinterpreted. With no instance state, a swap is `machineType = x; validate(ch);` and nothing is constructed, destructed or carried over. The question stops needing an answer rather than getting one |
-| **Discard becomes free** | The manual's long-press *discard changes since the last save* needs either an undo copy or a reload. If the channel struct holds **all** of the state, discard is a straight copy of that channel from the **last-saved baseline**, with no dirty-tracking. ⚠️ **Corrected 2026-10-09:** this used to read "re-read the part from SD". It is not an SD read — the [memory model](16-channel-sequencer.md#memory-model--decided) keeps the baseline song in PSRAM precisely so discard is a PSRAM→PSRAM→RAM copy and the card is never touched during programming. The second copy costs 514 KiB of an 8 MiB chip, which is why the "no second 32 KB" argument no longer has to be won |
+| **Discard needs no dirty-tracking** | The manual's long-press *discard changes since the last save* needs either an undo copy or a reload. If the channel struct holds **all** of the state, discard is a straight copy of that channel from the last-saved state, with no dirty-tracking — and *that* part of the gain survives. ❗ **But it is not free, and this row has now been corrected twice.** On 2026-10-09 it was changed *from* "re-read the part from SD" *to* "copy from the PSRAM baseline", and it claimed the card is never touched during programming. ⚠️ **Reversed 2026-10-11:** the human dropped the baseline copy, so PSRAM holds the working song **only** and discard is an **SD read** of that channel from `song_<n>` again. The "card never touched during programming" claim is **no longer true**. ❗ Worse, discard may have **no source at all** when nothing was ever loaded or saved — see [What dropping the baseline costs](16-channel-sequencer.md#-what-dropping-the-baseline-costs) and [OQ 38](16-channel-sequencer.md#raised-by-the-humans-2026-10-11-inputs) |
 | **Save is complete by construction** | What is on the card *is* the state. No question of whether a cursor or a phase should have been persisted |
 | **Testability** | A machine's output becomes a pure function of (channel, pulse) → scheduled events, which is what this document already wanted when it said a machine's output should be "a schedule, not a side effect" |
 | **Memory** | ~4 KB saved. ⚠️ **On a board with 512 KB of RAM2 and 8 MB of PSRAM this is noise** — worth saying plainly, because it is the reason the idea came up and the least of its merits |
@@ -268,16 +268,16 @@ channel it acts on, and **no non-const data members anywhere**.
 to go *somewhere*, and the obvious place is the wrong one. Per channel it is a step cursor, a pulse
 counter, trigger counters, the CC7 ramp position, ratchet sub-counters, pending gate-off times, and — on
 the drone — three sine phase accumulators. If those become members of the part's channel struct, they
-land in **`EXTMEM`**, because that is where the persisted 32,896 B of part data lives — and from there into
+land in **`EXTMEM`**, because that is where the persisted 32,880 B of part data lives — and from there into
 the save file. The rule two paragraphs above forbids exactly that: **PSRAM is on QSPI and does not belong
 in the clock path.**
 
 So the shape that works keeps the tiers separate rather than folding runtime state into the part:
 
 ```
-EXTMEM  Part working[16]        // persisted working song - 16 x 32,896 B = 526,336 B (514 KiB)
-EXTMEM  Part baseline[16]       // last-saved song - the source for the discard gesture
-RAM     Part active             // the resident 32,896 B copy that pulse() reads
+EXTMEM  Part working[16]        // persisted working song - 16 x 32,880 B = 526,080 B (513.8 KiB)
+                                // the ONLY copy. no baseline - dropped 2026-10-11
+RAM     Part active             // the resident 32,880 B copy that pulse() reads
 RAM2    ChannelRuntime rt[16]   // volatile: cursor, counters, phases, pending note-offs
 ```
 
@@ -353,7 +353,7 @@ machine-held animation state, so `render()` stays pure.
 | Colour | **YELLOW** — set by the user manual, superseding the unproducible ORANGE |
 | Grid | **128-step line**, 8 rows × 16, all steps visible, no paging |
 | Steps | 1–128, 1–4 notes per step |
-| Track fields used | divider, lastStep, volume, midiChannel, midiPort |
+| Track fields used | divider, lastStep, volume, midiChannel |
 
 **Step gestures — settled, inherited from the main doc.**
 
@@ -378,7 +378,7 @@ for.
 | Colour | ✅ **CYAN** *(decided 2026-10-06)* — the manual gave YELLOW to the sequencer, so the chord machine was reassigned. ⚠️ Cyan is green + blue on one shared current setting; verify at bring-up that it reads apart from blue and white |
 | Grid | ❓ undefined — 128-step line, as the sequencer, is the obvious reading but is not stated |
 | Steps | 1–128 |
-| Track fields used | scale (**required** — derives the chord degrees), divider, length, volume, midiChannel, midiPort |
+| Track fields used | scale (**required** — derives the chord degrees), divider, length, volume, midiChannel |
 
 **Note semantics — settled, from the board.** This is the clearest case for machine-owned encoder
 mapping: four encoders under note-shaped silkscreen, and only one of them edits a MIDI note.
@@ -401,8 +401,10 @@ chord-machine input — the chord machine is simply the one that also derives ch
 See [Scale](16-channel-sequencer.md#scale) for the 14-scale set, and ⚠️ note that 8 of its 14 display
 codes cannot be rendered on a 7-segment digit.
 
-❓ `midiChannel` and `midiPort` still have no control. Eight of the twelve track-layer slots are
-unlabelled, so there is room.
+❓ `midiChannel` still has no control. Eight of the twelve track-layer slots are
+unlabelled, so there is room. ✅ **`midiPort` is gone** *(2026-10-11)* — every message goes to USB,
+MIDI OUT 1 and MIDI OUT 2 alike, so there is no port to assign and nothing left to give a control to.
+See [MIDI Ports and Routing](16-channel-sequencer.md#midi-ports-and-routing).
 
 ❓ Step gestures, ALT layer, and what the step LEDs show (root? chord quality? inversion?) are all
 undefined.
@@ -465,7 +467,7 @@ all); the grid use below is this module's own.
 | Colour | **GREEN** |
 | Grid | **Machine-owned, three row classes** — see below. Not a step line |
 | Steps | None. The 16 columns are a bar, not editable steps |
-| Track fields used | divider (**scales every period**), volume, scale, midiChannel, midiPort. **Not** `lastStep` |
+| Track fields used | divider (**scales every period**), volume, scale, midiChannel. **Not** `lastStep` |
 | ALT layer | **Unused** — no per-step settings exist on this machine |
 
 ✅ **GREEN is producible and distinct.** It is clear of **red** — which is not a machine colour at all,
@@ -603,7 +605,7 @@ generates its own notes from one seed note plus the channel scale, rather than f
 | Colour | ✅ **MAGENTA** *(decided 2026-10-06)*. ⚠️ Red + blue on one shared current setting — a mixed colour, like cyan and yellow |
 | Grid | ❓ undefined — the steps are auto-filled, so what the grid edits is unstated |
 | Note source | **NOTE 1 of step 1** seeds it; the channel **scale** supplies the rest |
-| Track fields used | scale (**required**), divider, length, volume, midiChannel, midiPort. The pattern lives on the **ENV encoder**, not in a channel field |
+| Track fields used | scale (**required**), divider, length, volume, midiChannel. The pattern lives on the **ENV encoder**, not in a channel field |
 
 **The manual's example**, which fixes the arithmetic if not the controls:
 
@@ -645,7 +647,7 @@ closes them is **manual → this document → main doc**.
 | 2 | **Sequencer = ORANGE is not producible** | ✅ **Resolved.** The manual makes the sequencer **YELLOW**, which the MAX7219 produces directly. No dithering, no ambiguity |
 | 3 | **Machine identity is invisible in edit mode** | ✅ **Resolved.** Colour now carries the machine and **blink** carries the mode, so identity stays visible in edit mode — which is when encoder semantics matter most |
 | 4 | **`machineType` is not in the main doc's data model** | ✅ **Resolved.** Added to the struct; Step is now explicitly a machine-interpreted payload |
-| 5 | **The Channel struct and the main doc's track struct disagree** | ✅ **Resolved.** `volume` and `scale` are in the struct; `midiChannel`/`midiPort` are retained and default to the channel's own number |
+| 5 | **The Channel struct and the main doc's track struct disagree** | ✅ **Resolved.** `volume` and `scale` are in the struct; `midiChannel` is retained and defaults to the channel's own number. ⚠️ **Updated 2026-10-11:** `midiPort` was **removed** — all output goes to USB, OUT 1 and OUT 2 alike, so the struct is now **2,055 B**, not 2,056 |
 | 6 | **The machine-select gesture is unspecified** | ✅ **Resolved.** **Green held + yellow pressed** — each yellow press advances to the next machine with the mode LED previewing its colour, and releasing green creates it. It sits beside the other two green-hold targets without collision: encoders reach channel settings, a step press sets `lastStep`, a yellow press cycles the machine |
 | 7 | **Machine swap semantics undecided** | ✅ **Closed 2026-10-06 by [stateless machines](#-stateless-machines--one-instance-per-type-all-state-in-the-channel).** With no instance state there is no "created" to interpret: a swap is `machineType = x; validate(ch); reset(rt)`. Nothing is constructed or destructed, nothing carries over, and no pointer can go stale mid-press. ❓ **One sliver remains, and it is about the step data rather than the machine:** whether `validate()` **clears to defaults or clamps in place**. ⚠️ The select gesture has no abort, so clearing makes a single mis-press destructive — see [main doc M7](16-channel-sequencer.md#selecting-a-channels-machine) |
 
