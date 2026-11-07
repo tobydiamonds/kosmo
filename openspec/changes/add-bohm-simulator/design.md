@@ -2,8 +2,8 @@
 
 See `proposal.md` — Why. The constraints that shape the approach:
 
-- **The DSP is already partly recovered, and partly not.** `docs/teardown/primitives.md` records working math for the seven scalar kernels, the quadratic-Bézier spline, the clamped table lookup, the block mixer and the state-variable filter's coefficient derivation — about 52% of call sites in the nine shipped packs. `gans` (167 sites), `fnct` (161), `ganm` (60), `wvsh` (58) and `adsr` (56) are not yet done. The simulator must be useful *now* and improve as more primitives land, which makes honest coverage reporting a first-class feature rather than a diagnostic.
-- **The container format is fully understood.** Node counts validate exactly against declarations across all nine packs, and 2,668 buffer references resolve inside their arenas with none out of bounds. Loading is low-risk; the audio is where the uncertainty lives.
+- **The DSP is already partly recovered, and partly not.** `docs/teardown/primitives.md` records working math for the seven scalar kernels, the quadratic-Bézier spline, the clamped table lookup, the block mixer and the state-variable filter's coefficient derivation — between 58.5% and 66.8% of call sites depending on the pack. `gans` (167 sites), `fnct` (161), `ganm` (60), `wvsh` (58) and `adsr` (56) are not yet done. The simulator must be useful *now* and improve as more primitives land, which makes honest coverage reporting a first-class feature rather than a diagnostic.
+- **The container format is fully understood.** Node counts validate exactly against declarations across all nine packs, and all 10,677 buffer references resolve inside their arenas with none out of bounds. Loading is low-risk; the audio is where the uncertainty lives.
 - **The stack is set by the repo.** `kosmo-web-ui` is React 19 + Vite 6 + Zustand 5 + Express 4. Matching it means one set of conventions for the human to maintain.
 - **`CLAUDE.md` governs.** Rule 2 forbids filling planning gaps with guesses; rule 6 requires docs updated in the same pass; rule 8 sets the status vocabulary. A functional doc at `docs/bohm-simulator.md` is part of this change, not a follow-up.
 

@@ -39,8 +39,7 @@ It later becomes the authoring and audition environment for our own engines.
 
 ## Fidelity, stated plainly
 
-Roughly **52% of call sites** in the nine shipped packs are covered by decompiled primitives.
-Uncovered: `gans` (167 sites), `fnct` (161), `ganm` (60), `wvsh` (58), `adsr` (56).
+Measured coverage is **58.5% to 66.8% of call sites** depending on the pack (lowest pm-k1, highest sp-6, vx-t and wt-4), counting each kernel instance as its own executable unit: 3,762 call sites across the nine packs, of which 2,668 are graph-level nodes and 1,094 are kernel instances inside loop nodes. Uncovered, by weight: `fnct`, `gans`, `ganm`, `wvsh`, `adsr`, plus the `paff`, `splq`, `splc` and `spqr` kernels.
 
 A node whose primitive is not implemented passes its input through unchanged and is counted. The
 interface displays live coverage whenever audio plays, and is **forbidden by spec** from describing

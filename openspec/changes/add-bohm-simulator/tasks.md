@@ -12,17 +12,17 @@
 
 - [x] 2.1 Implement the nominated-directory setting, with path confinement rejecting anything outside it, and verify no write ever occurs to that directory
 - [ ] 2.2 Implement pack listing: name plus decoded 128×64 icon for each `.oiff`
-- [ ] 2.3 Implement container traversal with length-based skipping; report skipped tags
-- [ ] 2.4 Decode the node graph including the two-level grammar — length-prefixed graph nodes and bare-tag kernels inside loop nodes
-- [ ] 2.5 Assert declared node count equals traversed count for all nine shipped packs
-- [ ] 2.6 Validate every buffer reference against its arena; assert zero out-of-bounds across all nine packs
-- [ ] 2.7 Build arena images from copy and zero-fill records; report bytes copied and zeroed
-- [ ] 2.8 Extract stepped parameter descriptors, step counts, defaults and label strings
-- [ ] 2.9 Extract the macro slot table including which slots are unbound
+- [x] 2.3 Implement container traversal with length-based skipping; report skipped tags
+- [x] 2.4 Decode the node graph including the two-level grammar — length-prefixed graph nodes and bare-tag kernels inside loop nodes
+- [x] 2.5 Assert declared node count equals traversed count for all nine shipped packs
+- [x] 2.6 Validate every buffer reference against its arena; assert zero out-of-bounds across all nine packs
+- [x] 2.7 Build arena images from copy and zero-fill records; report bytes copied and zeroed
+- [x] 2.8 Extract stepped parameter descriptors, step counts, defaults and label strings
+- [x] 2.9 Extract the macro slot table including which slots are unbound
 - [ ] 2.10 Extract bulk audio content, interpret wavetables as 1024-sample frames allowing for guard samples, and expose per-block WAV export
-- [ ] 2.11 Compute per-pack primitive coverage against the implemented set, with per-primitive call-site counts
-- [ ] 2.12 Implement rejection paths with specific reasons: truncation, chunk overrun, out-of-bounds record, label/step mismatch
-- [ ] 2.13 Define the prepared-pack interface the client receives — arena buffers as transferables plus node list, descriptors and icon as JSON
+- [x] 2.11 Compute per-pack primitive coverage against the implemented set, with per-primitive call-site counts
+- [x] 2.12 Implement rejection paths with specific reasons: truncation, chunk overrun, out-of-bounds record, label/step mismatch
+- [x] 2.13 Define the prepared-pack interface the client receives — arena buffers as transferables plus node list, descriptors and icon as JSON
 
 ## 3. DSP primitives and tests
 
