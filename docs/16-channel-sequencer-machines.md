@@ -60,6 +60,18 @@ The bridge is that boundary.
 
 Every physical input in the module, its scope, and who interprets it.
 
+✅ **A shell now exists in code** (`src/Shell.h`, 2026-12-07 — awaiting validation). It holds
+the rows of this table that say **Shell** for the yellow button, the green single click, the
+channel select LED and the channel state LED. It also holds the 16 channels and the 16
+machine pointers, and it is the one `UiListener` of the `UI` object.
+
+⚠️ **Three gaps stay open in the code.** The shell does not own the clock, so nothing calls
+`Pulse()`. The frame compositor does not exist, so the shell blinks the programming-mode LED
+itself at 250 ms per half. ❓ The "single click" rule of the green button has no written
+test to separate a click from the release of a held modifier, and the shell uses a rule that
+no document gives. See
+[the firmware section](16-channel-sequencer.md#what-a-green-release-means).
+
 | Input | Count | Scope | Interpreted by |
 |---|---|---|---|
 | Yellow button (mode) | 16 | Per channel | **Shell** — focus, mode, machine select |
@@ -105,14 +117,14 @@ Machine-unaware, one implementation, host-testable. Buttons are read as a single
 | Rule | Value |
 |---|---|
 | Debounce | Firmware, on the ~200 Hz poll (the hardware doc has no RC at the '165 inputs) |
-| Long-press threshold | 1000 ms |
+| Long-press threshold | **3000 ms** — ✅ *changed from 1000 ms on 2026-12-07 by the human: 1000 ms was too short* |
 | A button that reaches long-press | emits **no press on release** |
 | Held state | exposed as a continuous bitmap, *not* as events |
 | Double-press | **not implemented** — see below |
 
 ⚠️ **Long-press is two different things and they need different representations.**
 
-- **Long-press as an event** — fires once at 1000 ms. Yellow long-click → enter step-edit.
+- **Long-press as an event** — fires once at the threshold. Yellow long-click → enter step-edit.
 - **Long-press as a held modifier** — read continuously while down. Black long-press → ALT layer,
   momentary. Green hold → track layer.
 
@@ -132,14 +144,20 @@ A step-button press is resolved in this order. The first match consumes it.
 
 | Order | Condition | Resolved by |
 |---|---|---|
-| 1 | This channel's **green button is held** | **Shell** — set track `lastStep`. The machine never sees it |
+| 1 | This channel's **green button is held** | **Machine** — set track `lastStep`. ✅ *Owner changed 2026-12-07, see below* |
 | 2 | **Another step button is held** | Machine — chord / modifier semantics |
 | 3 | Event is **long-press-reached** | Machine — opens the ALT layer, momentary |
 | 4 | otherwise | Machine — plain press |
 
 ✅ **Rule 1 applies on every machine that has a step count** *(confirmed 2026-10-05)* — the
-sequencer, chord and arpeggio machines, and a drum lane. On the **drone machine**, which has no step
-count, green + press falls through to nothing: the shell consumes it and the machine never sees it.
+sequencer, chord and arpeggio machines, and a drum lane. The **drone machine** has no step count,
+so green plus a press does nothing there.
+
+⚠️ **The owner of rule 1 changed on 2026-12-07** *(from the human)*. The **machine** resolves this
+gesture now, not the shell. The reason is that the result differs by machine type, which is exactly
+what a machine is for. `Machines::SequencerMachine::OnStepButtonPressed()` holds the sequencer's
+version. An earlier revision of this table gave the gesture to the shell and stated that the machine
+never sees it. **That reading is superseded.**
 
 ❓ **What a step press does in play mode is undefined.** The example logic on the board guards on
 `mode == step-edit`, which leaves 128 buttons inert during performance. Decide whether play-mode
@@ -361,7 +379,7 @@ machine-held animation state, so `render()` stays pure.
 |---|---|
 | Press | Toggle the step active/inactive **and** select it for editing |
 | Long press (held) | Open the ALT layer for that step — momentary |
-| Press while green held | Set that step as the track's `lastStep` (shell, precedence 1) |
+| Press while green held | Set that step as the track's `lastStep` (machine, precedence 1 — owner changed 2026-12-07) |
 | Steps past `lastStep` | Not lit — the lit region is the loop length |
 
 **Base encoder layer — the panel's own labels, no reinterpretation.** NOTE 1–4 are MIDI notes

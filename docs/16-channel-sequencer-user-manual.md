@@ -5,6 +5,13 @@ The Kosmo 16 channel midi sequencer allows you to program sequences, chords, dro
 
 *Front panel mock up*
 
+| Section | What it is |
+|---------|------------|
+| Row 1, yellow buttons   | 16 channel select buttons   |
+| Row 2, green buttons    | 16 channel edit buttons     |
+| Row 3-10, black buttons | 128 step edit buttons       |
+| Setting, note 1..trigger| 12 settings pr channel/step |
+
 ## Getting started
 To get started you must connect an external clock source. The Kosmo 16 channel midi sequencer expects a +5V clock signal with 24ppqn.
 Also, make sure that you have at least one external device connected via either midi or USB.
@@ -25,7 +32,7 @@ Sequencer channels are by default mapped to separate midi channels so sequencer 
 Changes are only possible while the channel is in edit mode. Press and hold the channel select-button until the LED starts to blink red. Red means recording.
 
 ### Sequence length
-To change the length of the sequence, press and hold the channel config-button and rotate the **Length**-button. You can set it to any length between 1 and 128 steps. As you rotate the button the length is indicated by inactive steps lit in white. If you reduce the length below an active led it will still be lit but the sequence will not get to it when playing.
+To change the length of the sequence, press and hold the channel config-button and press any step-button. You can set it to any length between 1 and 128 steps. As you change the length, it is indicated by inactive steps lit in white. If you reduce the length below an active led it will still be lit but the sequence will not get to it when playing.
 
 ### Change notes via step settings panel
 When adding steps by pressing the step buttons, the default value for **Note 1** is A3. To change the value, press and hold the step button and rotate the Note1-button. You can set the note to any note within the channel *Scale*.
@@ -114,7 +121,7 @@ Determines the tempo the channel advances one step.
 | 64      | 4/1 |
 
 ### Channel length
-Determines the maximum length of the sequence. Min value is 1, max value is 128.
+Conveniense method to change the step length of all steps in the channel. See step length.
 
 ### Channel volume
 Set the max volume for any step in the sequence. If steps has a value higher than the channel volume, the step volume is cut at the channel volume. The stored step value is not effected. 
@@ -149,6 +156,22 @@ Live recording is when midi notes come from an external midi keyboard while the 
 # Machines
 
 ## Sequencer
+Plays 1 to 4 notes per active step in the defined sequence. A step is activated by pressing a step button. When a step button has been pressed, the step setting are displyed in the step settings section.
+
+### Machine settings
+Press and hold Channel Edit (Green button), then press the button in the list.
+
+| Button | What it does | Comments |
+|--------|--------------|----------|
+| Channel Select  | Change machine type for the channel | |
+| Step            | Set length of the sequence | 1 - 128 steps |
+| Divider         | Defines the tempo in which step advances | (see above) |
+| Length          | Set the gate length of all steps in the sequence | This is a shortcut to set all step lengths in one operation. Changes will be stored on channel level and override the length of any steps. |
+| Volume          | Defines the maximum volume of notes in the sequence | |
+| Scale           | Defines the notes that can be in a sequence | |
+
+### Step settings
+
 | Step parameter | What it does | Comments |
 |----------------|--------------|----------|
 | Note 1 | Define the note to play | |
@@ -164,16 +187,25 @@ Live recording is when midi notes come from an external midi keyboard while the 
 | Program | Defines which program change to send | (see above )|
 | Trigger | Defines when to send the midi messages | (see above) |
 
-| Channel parameter | What it does | Comments |
-|-------------------|--------------|----------|
-| Divider | Defines the tempo with which the step advances | (see above) |
-| Length | Defines the length of the sequence | |
-| Volume | Defines the maximum volume of notes in the sequence | |
-| Scale | Defines the notes that can be in a sequence | |
-
 
 ## Chord
+Variant of the sequencer with focus on playing chords. Each step is a 3 note triade with optional 2 additional notes and a single bass note. A total of 6 notes can be played per step.
+
 Default channel divider is 4 (every step is a 1/4 note).
+
+### Machine settings
+Press and hold Channel Edit (Green button), then press the button in the list.
+
+| Button | What it does | Comments |
+|--------|--------------|----------|
+| Channel Select  | Change machine type for the channel | |
+| Step            | Set length of the chord sequence | 1 - 128 steps |
+| Divider         | Defines the tempo in which step advances | Default is 4 (see above) |
+| Length          | Set the gate length of all steps in the chords | This is a shortcut to set all step lengths in one operation. Changes will be stored on channel level and override the length of any steps. |
+| Volume          | Defines the maximum volume of notes in the chords | |
+| Scale           | Defines the notes that can be in chords | |
+
+### Step settings
 
 | Step parameter | What it does | Comments |
 |----------------|--------------|----------|
@@ -181,6 +213,14 @@ Default channel divider is 4 (every step is a 1/4 note).
 | Note 2 | Define the 4th note (1-48) relative to the root and scale | |
 | Note 3 | Define the 5th note (1-48) relative to root and scale | |
 | Note 4 | Define a bass note, 1-3 octaves below the root| |
+| Length | Sets the length of the chord | (see above ) |
+| Volume | Sets the volume of the notes in the chord | (see above) |
+| CC1 | Define which CC to sent | |
+| CC2 | Define which CC to sent | |
+| CC3 | Define which CC to sent | |
+| ENV | Defines the envelope of the chord note(s) volume | (see above) |
+| Program | Defines which program change to send | (see above )|
+| Trigger | Defines when to send the midi messages | (see above) |
 
 ## Drone
 The drone machine holds a cluster of up to 4 notes for as long as the channel is enabled. There are no steps to program - the step matrix shapes the drone instead: the top row gates the notes, and the bottom three rows set how fast CC1-CC3 move. Machine colour is green.
