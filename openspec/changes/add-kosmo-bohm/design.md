@@ -33,6 +33,44 @@ The teardown shows Bohm uses a bare-metal H7 with external SDRAM, QSPI flash, SD
 *Alternatives:* a custom H7 board gives control of the codec (Bohm's manual claims Burr-Brown converters, and Daisy Seed's is an AK4556) and of the ADC front end. Rejected for v1 as a large hardware risk for a quality difference that is inaudible against the rest of the signal chain. If the converters later prove limiting, an external codec on an unused SAI is an incremental change, not a redesign.
 
 *Consequence:* we inherit Daisy Seed's pin count, which is the tightest budget in this design (see Risks).
+#### ⚠️ Note (2026-11-07): a Pi + Nano may be a feasible alternative — not costed, not decided
+
+**Daisy Seed has been out of stock for some time.** The nearest in-stock substitute is a bare
+STM32H743 board (WeAct and similar), but none of them carry SDRAM — and SDRAM is the one part
+this design says we cannot do without, needing a length-matched 4-layer layout. So "wait for
+stock" and "substitute a cheaper H7" are both weaker than they look.
+
+**A Raspberry Pi plus an Arduino Nano looks viable, reusing hardware already in Case 1.** The
+sampler Pi's UMC1820 has 8 analog outs and the sampler uses 5, so the spare pairs would cover
+both `TAPS OUT` as real audio and the Performer's stereo input at no hardware cost — the one
+thing this design could not otherwise place. The Nano's A0–A7 (eight analog pins, where an Uno
+has six) drives six `CD54HC4051` muxes for 48 channels with pins to spare, and gate inputs
+timestamped on the Nano let the Pi schedule hits at a sample offset inside its audio block,
+which converts Linux timing jitter into constant latency.
+
+Three obstacles are already documented in this repo and would have to be cleared first:
+
+1. **The hum.** `CLAUDE.md` logs an unresolved Case 1 hum, and `docs/inter-case-interconnect.md`
+   names the Pi and UMC1820 USB earths as the prime suspect. This would put mains hum under the
+   module's **main** output rather than a sampler channel. Promotes the deferred USB-isolator
+   retrofit (~£30–60, already costed in `docs/16-channel-sequencer.md`) to a prerequisite.
+2. **Device ownership.** `docs/sampler.md` has `main.py` opening `hw:3,0` directly at blocksize
+   256. Two processes cannot both hold a USB audio device, so sharing needs PipeWire or JACK in
+   front of it — a change to a built, playing module.
+3. **The engine must be compiled.** The graph measured 17–49× realtime in JavaScript; CPython is
+   far slower again and would not reach realtime. So it cannot live inside the sampler's Python
+   process, which is what forces (2).
+
+Latency at the sampler's current 256-frame USB setting is roughly 12–16 ms out — rhythmic
+placement stays accurate because the Nano timestamps the gate, but the kick would sit behind anything
+patched straight into the rack. Whether the UMC1820 holds 128 or 64 frames is untested.
+
+⚠️ **Unverified:** the Pi was unreachable on 2026-11-07 (its documented address did not respond),
+so its model, OS, kernel and whether PipeWire is already present are all unknown. A Pi 3 versus a
+Pi 4 changes the CPU headroom answer materially.
+
+**Not pursued further pending the pot count** — see Open Questions.
+
 
 ### Control surface: analog multiplexers plus shift registers
 
@@ -168,3 +206,8 @@ The compiler and the reference primitive implementations are JavaScript. The tea
 - Which SAI and pin group the onboard codec leaves free, should an external converter be fitted later. Does not affect v1.
 - Whether the taps envelope output should be 0–5 V or 0–10 V; depends on what the rest of the rack expects and can be set by one resistor.
 - Exact knob and jack part numbers, which follow from panel mock-up ergonomics rather than from anything in this design.
+- **Is the 42-pot control surface actually wanted?** *(raised 2026-11-07)* The count came from
+  giving every Bohm screen parameter its own knob. The human is not convinced all of them are
+  needed. This is upstream of several settled decisions — the mux/shift-register topology, the
+  pin budget, the panel layout, and the control-board sizing in the Pi alternative above — so it
+  should be answered before any of those are built. A smaller set may also free panel width.
