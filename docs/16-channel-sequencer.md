@@ -17,7 +17,7 @@
 | PCBs | **Ordered** — main board, row board, step-settings board. None powered up |
 | Components | Majority sourced |
 | Front panel | **Assembly in progress** |
-| Firmware | **In progress** (`firmware/v1/16-channel-midi-sequencer/`, 2026-12-07). `UI`, `Shell`, `MidiController`, `Step`, `Channel`, `Machine` and `SequencerMachine`. ✅ **Steps 2 to 6 of the manual's first sequence are VALIDATED ON HARDWARE 2026-12-07 by the human.** ⚠️ No clock, no encoders, no LED compositor, no save code, no control link. See [Firmware](#firmware) |
+| Firmware | **In progress** (`firmware/v1/16-channel-midi-sequencer/`, 2026-12-08). `UI`, `PanelTypes`, `MidiController`, `Step`, `Channel`, `ChannelHelper`, `Machine` and `SequencerMachine`. ⚠️ **There is no `Shell`** — `UI` owns every button handler, the selection, the mode, the mute state and the two control-row LEDs, and it calls the machine of the selected channel directly. Steps 2 to 6 of the manual's first sequence ran on hardware on 2026-12-07, but the 2026-12-08 restructure rewrote that path, so **validation is owed again**. ⚠️ No clock, no encoders, no LED compositor, no save code, no control link. See [Firmware](#firmware) |
 | Control link protocol | **Blocked on a planning decision** — see open question 2 |
 
 Built under the [plan → execute → validate](ways-of-working.md) model from the start. Nothing here is validated: every hardware claim traces to a schematic or netlist, not to a bench.
@@ -1397,116 +1397,112 @@ A full hardware architecture pass — I/O budget, board split, and KiCad hierarc
 
 Location: `firmware/v1/16-channel-midi-sequencer/`, in the module's own git repo.
 
-**Status: In progress.** ✅ **Steps 2 to 6 of the manual's first sequence are validated on
-hardware — 2026-12-07, by the human.** Everything else is unwritten or untested.
+**Status: In progress.** ✅ Steps 2 to 6 of the manual's first sequence were validated on
+hardware on 2026-12-07. ⚠️ **The 2026-12-08 restructure moved every button handler, the mode,
+the mute state and the two control-row LEDs into `UI`, so that validation is owed again.**
+Everything else is unwritten or untested.
 
 | File | Contents |
 |---|---|
-| `16-channel-midi-sequencer.ino` | The sketch. It makes the `UI` object, the `Shell` and 16 `SequencerMachine` instances. Commands: `i`, `s`, `d`, `c`, `u`, `h`, `e`, `+`, `-` at 115200 baud |
-| `src/UI.h` | **`class UI`** — the 160 buttons and the 160 RGB LEDs. The 74HC165 chain, the debounce, the panel index range, the LED functions, and the `UiListener` interface |
-| `src/Shell.h` | **`class Shell`** — the one `UiListener`. It owns the 16 channels, the 16 machine pointers, the focus, the mode, the enable state, the channel select LED and the channel state LED |
+| `16-channel-midi-sequencer.ino` | The sketch. It owns the 16 `Models::Channel` structs and 16 `SequencerMachine` instances, and it wires one machine to each channel. Commands: `i`, `s`, `d`, `c`, `l`, `e`, `+`, `-` at 115200 baud |
+| `src/PanelTypes.h` | `ButtonType`, `PressedButton`, `PressedButtons`, the seven `Colour` codes, `SEG_BIT` and `UiMonitor`. It includes neither `UI.h` nor any machine, so a machine declares its handlers without `UI.h` |
+| `src/UI.h` | **`class UI`** — the panel and the panel logic. The 160 buttons, the 160 RGB LEDs, the 74HC165 chain, the debounce, the long press, the selected channel, the mode of each channel, the mute state of each channel, the two control-row LEDs, the 16 machine pointers and the call into the machine of the selected channel |
 | `src/MidiController.h` | `Midi::MidiController` — a singleton. It sends every MIDI message to the DIN pair and to the USB host devices |
-| `src/models/Step.h` | `Models::Step`. 16 bytes, as the Data Model section specifies |
-| `src/models/Channel.h` | `Models::Channel`. 128 steps and 8 channel bytes |
-| `src/machines/Machine.h` | `Machines::Machine` — the abstract base. `Type`, `Mode`, `Create()`, `Pulse()`, `Run()`, `Colour()`, `Repaint()` |
+| `src/models/Step.h` | `Models::Step`. 16 bytes, as the Data Model section specifies. Data only |
+| `src/models/Channel.h` | `Models::Channel`. 128 steps and 8 channel bytes, 2,056 bytes in all. Data only |
+| `src/ChannelHelper.h` | `ChannelHelper` — the helper class that sets the default values. `ResetStep()`, `Reset()` and `ResetAll()`. The model structs hold no functions |
+| `src/machines/Machine.h` | `Machines::Machine` — the abstract base. `Type`, `Mode`, `Create()`, `Pulse()`, `Run()`, `Colour()`, `Repaint()`, `ChannelData()` and the two step handlers |
 | `src/machines/SequencerMachine.h` | `Machines::SequencerMachine`. The three step gestures and the step-LED paint. `Pulse()` is empty |
 
-✅ The stale `UI.h` in the sketch root is **deleted** (2026-12-07). The sketch has one header tree, under `src/`.
+⚠️ **There is no `Shell` class.** `src/Shell.h` is deleted. The LED compositor, the encoders,
+the step-settings panel, the clock and the control link do not exist.
 
-✅ **The shell exists** (`src/Shell.h`, 2026-12-07). The LED compositor, the encoders, the
-step-settings panel, the clock and the control link do not exist.
-
-### UI is an object
+### UI is an object, and UI owns the logic
 
 ✅ **`UI` is a class, and the sketch injects one instance into each machine**
-*(from the human, 2026-12-07)*. An earlier pass made `UI` a namespace of free functions,
-which a machine cannot receive as a parameter.
+*(from the human, 2026-12-07)*.
 
-`UI` holds one `UiListener`. A machine inherits `UiListener` and overrides the handlers that
-it needs.
+✅ **`UI` handles every button and it calls the machine of the selected channel directly**
+*(from the human, 2026-12-08)*. There is no listener interface on the machine and there is no
+intermediate class. The earlier design had the handler bodies in three places — the
+`UiListener` interface, a `Shell::Adapter` that only forwarded, and the `Shell` itself — and a
+single button release passed through three dispatch tables before anything acted.
 
-⚠️ **One listener is not 16 machines.** The panel has 16 channels and each channel has its
-own machine, so one `SetListener()` call cannot give the events to all of them. ✅ **The
-`Shell` solves this.** The shell is the one listener, and it calls the handler of the machine
-of the focused channel. A machine therefore never registers itself with the `UI`, and
-`SetListener()` runs one time, in `Shell::Begin()`.
+| `UI` owns | Rule |
+|---|---|
+| The 16 machine pointers | `AttachMachine(i, machine)`. The sketch owns the machine objects and calls `Create()` on each one first |
+| The selected channel | A short press of a yellow button selects that channel. `SelectChannel()` |
+| The mode of each channel | A **long press** of a yellow button changes that channel between Play and Edit, and it selects the channel. `ToggleMode()` |
+| The mute state of each channel | A **press** of a green button inverts `Channel.Mute`, **on any channel**. `ToggleMute()` |
+| The channel select LED | Solid in the machine colour when the channel is selected and in Play. Blinks between the machine colour and red in Edit. Dark when the channel is in Play and not selected, because that LED is the MIDI activity indicator and there is no clock |
+| The channel state LED | Green when the output of the channel is enabled |
+| The used-modifier rule | Each held button of a gesture gives no event on its release |
+| Nothing on the step rows | `UI` sends each step event to the machine of the selected channel and calls `Run(now)` on that machine. The machine paints all 128 step LEDs |
 
-### The shell
+The sketch owns the 16 `Models::Channel` structs, 32,896 bytes in on-chip RAM. A channel
+outlives its machine, because the machine type of a channel is selectable, so the channel data
+cannot live inside the machine object.
 
-✅ **Executed 2026-12-07. Validated on hardware the same day** through steps 2 to 6. `src/Shell.h`.
+The four rules that `UI` applies before a machine sees anything are in the
+[machines doc](16-channel-sequencer-machines.md#what-ui-decides-before-a-machine-sees-anything).
+Two of them are new on 2026-12-08:
 
-⚠️ **No user diagram specifies a `Shell`.** The class holds only the duties that the
-[machines doc](16-channel-sequencer-machines.md) already gives to a shell. It invents no
-behaviour. The table below names the source of each duty.
+- ✅ **A step button reaches a machine only when a channel is selected** *(from the human)*.
+- ✅ **A new selection ends an edit session** *(from the human)*. Channel X returns to Play mode
+  when the operator selects channel Y. ⚠️ The code ends the session and **keeps** the steps
+  that the operator wrote, because there is no snapshot and no undo. ❓ Not decided.
 
-| The shell owns | Rule | Source |
-|---|---|---|
-| The 16 `Models::Channel` structs | 32,960 bytes in on-chip RAM. The doc gives the active part to RAM1 | Data Model |
-| The 16 machine pointers | `AttachMachine(i, machine)` calls `machine.Create(channel, midi, ui)`. The sketch owns the machine objects | — |
-| The focus | `UI` sets the selected channel. The shell reads it and calls `Repaint()` on the machine that gains the focus | Machines doc, Input ownership |
-| The mode | A **long press** of the yellow button changes that channel between Play and Edit. `UI` also makes the channel the selected channel | User manual, steps 2 and 6 |
-| The enable state | A **single click** of the green button inverts `Channel.Mute` | User manual, step 3 |
-| The channel select LED | Solid in the machine colour when the channel is focused and in Play. Blinks between the machine colour and red in Edit. Dark when the channel is in Play and not focused, because that LED is the MIDI activity indicator and there is no clock | Modes |
-| The channel state LED | Green when the output of the channel is enabled | Machines doc, Output ownership |
-| Nothing on the step rows | The shell sends each step event to the focused machine and calls `Run(now)` on it. The machine paints all 128 step LEDs | Machines doc, Output ownership |
-
-`Shell` is not a `UiListener` itself. A private `Adapter` object holds the interface and
-calls the shell. A machine is also a `UiListener`, and a shell that inherits the same
-interface makes the two roles easy to confuse.
-
-⚠️ **The shell does not own the clock.** When the clock arrives, the shell must call
-`Pulse()` on **every** machine, because a channel sends MIDI also when it is not the focused
-channel. The human put the clock out of scope on 2026-12-07.
-
-⚠️ **`Machine::Colour()` is new and no diagram gives it.** The shell composes the channel
-select LED from the colour, the mode and the focus, so it must ask the machine for the
-colour. The machines doc gives the colour to the machine, so the method belongs there and
-not in a table inside the shell.
+⚠️ **`UI` does not own the clock.** When the clock arrives, something must call `Pulse()` on
+**every** machine, because a channel sends MIDI also when it is not the selected channel. The
+human put the clock out of scope on 2026-12-07.
 
 #### What a green release means
 
-❓ **Open.** The machines doc says **single click** of the green button, but it gives no rule
-to separate that click from the release of a green button that was a held modifier. Press
-and hold green, press a step button to set the length, then release green: the release looks
-exactly like a single click, and the channel output would change state.
+❓ **Open.** The machines doc says **single click** of the green button, but it gives no rule to
+separate that click from the release of a green button that was a held modifier. Press and hold
+green, press a step button to set the length, then release green: the release looks exactly
+like a single click, and the channel output would change state.
 
-The shell marks a green button as **used** when a gesture reads it in the held list. A used
-green button does not change the enable state on its release. The flag lives only while the
-button is down. ⚠️ **This rule is my decision, not a planning decision.** The human must
-confirm it or replace it.
+`UI` marks **every** held button of a gesture as used when it delivers that gesture. A used
+button gives no event on its release. This is the same mechanism that the long press uses, and
+it covers the copy-a-step gesture as well as the length gesture. ⚠️ **This rule is my decision,
+not a planning decision.** The human must confirm it or replace it.
 
 ### Your first sequence, steps 2 to 6
 
-✅ **VALIDATED ON HARDWARE 2026-12-07 by the human.** The sketch runs steps 2 to 6 of
+The sketch runs steps 2 to 6 of
 [Your first sequence](16-channel-sequencer-user-manual.md). ⚠️ **Step 1 and the clock are out
 of scope**, which the human decided on 2026-12-07. Nothing starts and nothing plays.
 
+⚠️ **Status: executed — awaiting validation.** The human ran these five steps on the panel on
+2026-12-07, against the earlier `Shell` code. The 2026-12-08 restructure rewrote the path that
+steps 2, 3 and 6 take, so **the run must be repeated**.
+
 | Step | The manual | The code |
 |---|---|---|
-| 2 | Long press the yellow button of channel 1. The channel select LED blinks between yellow and red | `UI` fires the long press at 3000 ms. `Shell::HandleSelectorLongPressed()` sets `Mode` to `Edit`. `UI` makes channel 1 the selected channel. `Shell::PaintSelectLeds()` blinks yellow against red |
-| 3 | Press the green button of channel 1. The channel state LED shows green | `Shell::HandleEditPressed()` sets `Channel.Mute` to `Off`. `Shell::PaintStateLeds()` paints green. ⚠️ `UI` reports a green release only for the **selected** channel, which the UI diagram specifies. Step 2 selected channel 1, so the gesture works |
-| 4 | The first 16 step LEDs show white | `SequencerMachine::Run()` paints step 1 to step `LastStep` white when the step is off. `Shell::Begin()` sets `LastStep` to 16, which the manual requires |
+| 2 | Long press the yellow button of channel 1. The channel select LED blinks between yellow and red | `UI` fires the long press at 3000 ms. `UI::Dispatch()` calls `ToggleMode(0)`, which sets `Mode` to `Edit`, then `SelectChannel(0)`. `UI::PaintControlRows()` blinks yellow against red at 250 ms per half |
+| 3 | Press the green button of channel 1. The channel state LED shows green | `UI::Dispatch()` calls `ToggleMute(0)`, which clears `Channel.Mute`. `UI::PaintControlRows()` paints green. ✅ This now works on **any** channel, selected or not |
+| 4 | The first 16 step LEDs show white | `SequencerMachine::Run()` paints step 1 to step `LastStep` white when the step is off. `ChannelHelper::Reset()` sets `LastStep` to 16, which the manual requires |
 | 5 | Press a step button. That step LED changes from white to yellow | `SequencerMachine::OnStepButtonPressed()` inverts `Step.State` and writes NOTE 1 = 57. `Run()` then paints that LED yellow |
-| 6 | Long press the yellow button of channel 1. The LED shows solid yellow | The same handler as step 2 sets `Mode` back to `Play`. The LED is solid because channel 1 still has the focus |
+| 6 | Long press the yellow button of channel 1. The LED shows solid yellow | The same path as step 2 sets `Mode` back to `Play`. The LED is solid because channel 1 is still the selected channel |
 
-✅ **All 160 buttons load.** The human repaired net `/165_SH{slash}LD` on 2026-12-07 with
-patch wires from the main board to the 74HC165 chips of slots 5 to 8. ⚠️ **Two single
-buttons stay dead: `row4` STEP 6 and `row7` STEP 9.** Step 5 works on every other step
-button.
+✅ **All 160 buttons load.** The human repaired net `/165_SH{slash}LD` on 2026-12-07 with patch
+wires from the main board to the 74HC165 chips of slots 5 to 8. ⚠️ **Two single buttons stay
+dead: `row4` STEP 6 and `row7` STEP 9.** Step 5 works on every other step button.
 
 The two other channel rows are dark at the start, which is correct. A channel select LED in
-Play mode and without the focus is the **MIDI activity indicator**, and there is no clock.
+Play mode and without the selection is the **MIDI activity indicator**, and there is no clock.
 
 ### The panel index range
 
 A panel index is `row x 16 + column`. Column 0 is at the left of the panel. Row 0 is slot 1.
 The three button roles then fill three continuous blocks:
 
-| Panel index | Panel rows | Role | Handler on `UiListener` |
+| Panel index | Panel rows | Role | What `UI` does |
 |---|---|---|---|
-| 0 to 15 | 1 | Channel select, yellow | `OnChannelSelectorButtonPressed(channelIndex, pressed)` |
-| 16 to 31 | 2 | Channel edit, green | `OnChannelEditButtonPressed(channelIndex, pressed)` |
-| 32 to 159 | 3 to 10 | Step, black | `OnStepButtonPressed(channelIndex, stepIndex, pressed)` |
+| 0 to 15 | 1 | Channel select, yellow | `UI` selects the channel, or changes its mode on a long press |
+| 16 to 31 | 2 | Channel state, green | `UI` inverts the mute state of that channel |
+| 32 to 159 | 3 to 10 | Step, black | `UI` calls `OnStepButtonPressed(stepIndex, pressed)` on the machine of the selected channel |
 
 `UI` corrects two hardware reversals, so no caller sees them. The row order needs no
 correction. The main-board copper gives slot 1 to read position 0. The column order is the
@@ -1516,8 +1512,7 @@ No net name shows this.
 ### Long press
 
 ✅ **Implemented 2026-12-07** to the rules that the
-[machines doc](16-channel-sequencer-machines.md) already fixes in its generic layer. Nothing
-here was invented.
+[machines doc](16-channel-sequencer-machines.md) already fixes in its generic layer.
 
 | Rule | Value |
 |---|---|
@@ -1528,107 +1523,181 @@ here was invented.
 
 The doc asks for long press as two different things, so `UI` gives two forms:
 
-- **As an event** — `OnChannelSelectorButtonLongPressed()`,
-  `OnChannelEditButtonLongPressed()` and `OnStepButtonLongPressed()` on `UiListener`. Use
-  these for a gesture that acts one time, such as the yellow button that enters programming
-  mode.
+- **As an event** — `UI` acts on the long press itself for the yellow row, and it calls
+  `Machine::OnStepButtonLongPressed()` for a step. Use this for a gesture that acts one time,
+  such as the yellow button that enters programming mode. A long press of a green button does
+  nothing, and ❓ no document gives it a meaning.
 - **As a held modifier** — `IsLongPressed(index)` and `LongPressedRow(row)`. Read them each
   pass. Use these for a momentary layer, such as the ALT layer of a step. The machines doc
   argues against enter and exit callbacks here, because they force per-machine mutable state
   that must be kept in step with the panel.
 
-`pressed` means the same thing in a long-press handler as in a release handler: the **other**
-held buttons. `UI` leaves the long-pressed button out of that list, although it is still down.
+`pressed` means the same thing in a long press as in a release: the **other** held buttons.
+`UI` leaves the long-pressed button out of that list, although it is still down.
 
 **A long press of the yellow button also selects the channel**, which the manual requires.
-`UI` sets the selection after the handler runs, which is what the release path does. Therefore
-a handler always sees the previous selection.
 
-`Shell::HandleSelectorLongPressed()` changes the `Mode` of that channel between `Play` and
-`Edit`. That is the manual's programming mode, and the machines doc's "yellow long-click →
-enter step-edit". ⚠️ **The machine no longer holds this gesture.** An earlier pass put it on
-`SequencerMachine`, which was wrong: the machines doc gives the mode to the shell.
-
-⚠️ **The LED blink is not in `UI` and not in the machine.** The manual asks for a blink
-between the machine colour and red in programming mode. The machines doc gives all LED timing
-to one frame compositor with a global wall-clock phase, and **no module owns that compositor
-yet**. `Shell::PaintSelectLeds()` blinks the LED itself, at `Shell::BLINK_MS` of 250 ms per
-half, so that you can see the gesture work. That rate is a placeholder — see the open
-questions below.
+⚠️ **The LED blink is not in a compositor.** The manual asks for a blink between the machine
+colour and red in programming mode. The machines doc gives all LED timing to one frame
+compositor with a global wall-clock phase, and **no module owns that compositor yet**.
+`UI::PaintControlRows()` blinks the LED itself, at `UI::BLINK_MS` of 250 ms per half, so that
+you can see the gesture work. That rate is a placeholder — see the open questions below.
 
 ### A handler runs on the release
 
 The held buttons give a gesture its meaning. An example is the `lastStep` gesture: hold the
-channel edit button, then press a step button. The set of held buttons is complete only when
-the operator lifts the last finger. Therefore each handler runs on the release, and each
-handler gets a `PressedButtons` list of the buttons that the operator still holds. `UI`
-removes the released button first. The list holds a maximum of ten buttons.
+green button, then press a step button. The set of held buttons is complete only when the
+operator lifts the last finger. Therefore each gesture acts on the release, and it gets a
+`PressedButtons` list of the buttons that the operator still holds. `UI` removes the released
+button first. The list holds a maximum of ten buttons.
 
 ### Differences from the UI diagrams
 
-The code follows the diagrams. Every difference below is in the source as a `WARNING` note.
 ❓ marks a difference that the human must settle.
 
 | File | The diagram | The code, and the reason |
 |---|---|---|
 | `UI.h` | `StepButtonPressed` names `rowIndex` (0-7) and `columnIndex` (0-15). The call in the same diagram passes one `index-32` | The code follows the call. One `stepIndex`, 0 to 127. This matches the step numbers in the user manual. `stepRowOf()` and `stepColumnOf()` give the other form. ❓ |
-| `UI.h` | `byte _selectedChannelIndex = -1` | A `byte` cannot hold −1, and the diagram needs the −1 value. The code uses an `int8_t`. The result is the behaviour of the diagram: before the first channel select release, a step release gives `channelIndex == -1`, and no channel edit release can run |
+| `UI.h` | `byte _selectedChannelIndex = -1` | A `byte` cannot hold −1, and the diagram needs the −1 value. The code uses an `int8_t`. A value of −1 means that no channel is selected, and no step button reaches a machine in that state |
+| `UI.h` | A `UiListener` interface, and a machine that registers itself | ✅ **Removed 2026-12-08 by the human.** `UI` calls the machine of the selected channel directly. `UiMonitor` remains, for the serial event log only. It reads the events and it changes nothing |
 | `UI.h` | The MAX7219 code sets `SCANLIMIT` to `0x07` | The code sets `0x05`. Only `DIG_0` to `DIG_5` are wired. Eight digits waste 25% of the duty cycle. The RGB comment in the same code asks for `0x05`, and `row_board_button_test` sets `0x05` |
 | `UI.h` | `PressedButtons` has `any` and `single` | The code adds `count()` and `at(i)`. They read the same list. Gestures that use three fingers need them |
-| `Channel.h` | `Machine: IMachine` | The Data Model gives a `machineType` byte. A pointer is 4 bytes, it needs 4-byte alignment, and you cannot write it to the SD card. ❓ **The save file needs the byte** |
-| `Channel.h` | `LastStep` **and** `Length` | The Data Model states that `lastStep` **is** the panel LENGTH control, and that both names mean one field. The code keeps both. ❓ **One of them has no use** |
-| `Channel.h` | `Mute: ON/OFF` | The Data Model gives an `enabled` byte. The two names have the opposite sense. The code uses `Mute`, so `Mute = On` means no MIDI output |
-| `Channel.h` | `MidiInChannel` and `MidiOutChannel` | The Data Model gives one `midiChannel` byte. The code keeps both |
+| `Channel.h` | `Machine: IMachine` | ✅ **The pointer is removed 2026-12-08.** `UI` holds the 16 machine pointers, so nothing read the field. `sizeof(Channel)` is now exactly the 2,056 saved bytes. ❓ **The save file still needs a `machineType` byte**, which would make a channel 2,057 bytes |
+| `Channel.h` | `LastStep` **and** `Length` | The Data Model states that `lastStep` **is** the panel LENGTH control, and that both names mean one field. The code keeps both. ❓ **`Length` has no use in the code** |
+| `Channel.h` | `Mute: ON/OFF` | ✅ **The `OnOff` enum is removed 2026-12-08 by the human.** `Mute` is a `bool`, and `true` means no MIDI output. `Step.State` is a `bool`, and `true` means an active step. The Data Model gives an `enabled` byte, which has the opposite sense to `Mute` |
+| `Channel.h` | — | ✅ **The model structs hold no functions, 2026-12-08 by the human.** `ChannelHelper` sets every default value. ⚠️ Nothing is initialised until `ChannelHelper::ResetAll()` runs, which `setup()` does first |
 | `Machine.h` | `Mode: play,` | The list is incomplete. The Modes section gives two modes, Play and Edit. The code uses those two. The sequencer example writes `step-edit`, which the code reads as Edit |
-| `Machine.h` | "the machine only ever read values (except LED states)" | ✅ **Settled 2026-12-07.** The note was about memory, and a reference already gives that saving: a machine keeps a 4-byte pointer, where a copy of a channel is 2,060 bytes and 16 copies are about 33 KB. `const` costs no RAM, so it is not part of the saving. The gestures write, so the reference is not `const` |
-| `Machine.h` | — | The code adds `Colour()` and `Repaint()`. Neither is on the diagram. The shell composes the channel select LED, so it must ask the machine for its colour. A machine cannot see the focus, so it cannot know that its step LEDs now belong to another channel |
-| `Shell.h` | — | ⚠️ **No diagram specifies a `Shell`.** The class holds only the duties that the [machines doc](16-channel-sequencer-machines.md) gives to a shell. ❓ **One rule inside it is mine, not a planning decision:** a green button that a gesture used does not change the enable state on its release. See [What a green release means](#what-a-green-release-means) |
-| `SequencerMachine.h` | `OnStepButtonPressed = ui.StepButtonPressed` | C++ cannot assign a method of one object to another object. The machine registers itself with `ui.SetListener(this)` |
+| `Machine.h` | "the machine only ever read values (except LED states)" | ✅ **Settled 2026-12-07.** The note was about memory, and a reference already gives that saving: a machine keeps a 4-byte pointer, where a copy of a channel is 2,056 bytes and 16 copies are about 33 KB. `const` costs no RAM, so it is not part of the saving. The gestures write, so the reference is not `const` |
+| `Machine.h` | — | The code adds `Colour()`, `Repaint()` and `ChannelData()`. None is on the diagram. `UI` composes the channel select LED, so it must ask the machine for its colour. A machine cannot see the selection, so it cannot know that its step LEDs now belong to another channel. `UI` reads the mute state through `ChannelData()` |
+| `SequencerMachine.h` | `OnStepButtonPressed = ui.StepButtonPressed` | C++ cannot assign a method of one object to another object. `UI` calls the method on the machine of the selected channel |
 | `SequencerMachine.h` | `channel.lastStep = stepIndex` | ✅ **Settled 2026-12-07.** `LastStep` is 1-indexed and its maximum is 128. It is a **count**, like the length of an array, so code that iterates the steps subtracts 1. The code writes `stepIndex + 1` |
-| `SequencerMachine.h` | Green-hold plus a step sets `lastStep` | ✅ **Settled 2026-12-07: the MACHINE owns this gesture**, because its result differs by machine type. A drone machine has no last step, so green plus a step does nothing there. ⚠️ **This supersedes the precedence table of the [machines doc](16-channel-sequencer-machines.md)**, which gives the gesture to the shell |
+| `SequencerMachine.h` | Green-hold plus a step sets `lastStep` | ✅ **Settled 2026-12-07: the MACHINE owns this gesture**, because its result differs by machine type. A drone machine has no last step, so green plus a step does nothing there. ⚠️ **This supersedes the precedence table of the [machines doc](16-channel-sequencer-machines.md)** |
 | `SequencerMachine.h` | `channel.steps[stepIndex].state != channel.steps[stepIndex].state` | `!=` compares. The manual asks for a toggle, so the code toggles the state |
 | `SequencerMachine.h` | The copy block writes `channel.steps[index]` | `index` has no declaration. The code writes `stepIndex`. One struct assignment copies all 16 bytes, so the field list is not needed |
 | `SequencerMachine.h` | A step press only toggles the state | The manual gives two more results: an active step gets **NOTE 1 = A3**, and the press **selects the step for the encoders**. The code does both. The selected step is run-time state on the machine |
-| `SequencerMachine.h` | — | ✅ **Settled 2026-12-07: use the normal MIDI note range.** The code uses note **57**, which is A3 when middle C is 60. A3 is note 69 under the Yamaha convention, where C3 is 60. Both are inside 0 to 127 |
+| `SequencerMachine.h` | — | ✅ **Settled 2026-12-07: use the normal MIDI note range.** The code uses note **57**, which is A3 when middle C is 60 |
 | `MidiController.h` | `Pause` | ✅ **Settled 2026-12-07.** A pause is a stop that keeps the current step. MIDI has no pause message, so `Pause()` sends Stop, `0xFC`. ✅ **`Start()` then sends Continue, `0xFB`, when the transport is paused**, because Start `0xFA` makes external gear return to its own first step. `MidiController` keeps the paused state, and `IsPaused()` reports it. ✅ A pause and a stop both flush the notes with `SendAllNotesOff()`, which sends CC123 on all 16 channels. ⚠️ Some synths ignore CC123, and the docs name a tracked note-off list first, so the scheduler must still keep that list for the gate lengths |
 
-⚠️ **These differences change the save-file format.** `Step` is still 16 bytes. A `Channel`
-is now **2,056 saved bytes**, not the 2,055 that the Data Model specifies. A part becomes
-32,896 bytes and a song becomes 526,336 bytes. If the `machineType` byte comes back, a
-`Channel` becomes 2,057 bytes. `Channel.h` holds the arithmetic and a `static_assert`.
+⚠️ **These differences change the save-file format.** `Step` is still 16 bytes. A `Channel` is
+**2,056 saved bytes**, not the 2,055 that the Data Model specifies, and `sizeof(Channel)` now
+equals that number exactly. A part becomes 32,896 bytes and a song becomes 526,336 bytes. If
+the `machineType` byte comes back, a `Channel` becomes 2,057 bytes. `Channel.h` holds the
+arithmetic and a `static_assert`.
+
+### The clock stub and the playhead *(2026-12-08)*
+
+⚠️ **`src/Clock.h` is a stub. It is not the CLOCK IN jack.** It generates its own pulses at a
+fixed tempo. The real jack and its interrupt do not exist.
+
+- `PPQN` is 24. `DEFAULT_BPM` is 120. The period is `60000000 / (bpm * 24)`, which is
+  20,833 microseconds at 120 BPM.
+- `MIN_BPM` is 20. `MAX_BPM` is 300. `MAX_CATCHUP` is 4 pulses. The clock drops a larger
+  backlog.
+- `Clock::Update()` emits each pulse that is due. `EmitPulse()` sends MIDI clock `0xF8` and
+  then calls `UI::Pulse()`.
+- 🔑 **`UI::Pulse()` owns the fan-out to all 16 machines.** This answers the open question of
+  2026-12-08. The `Shell` is gone, so `UI` took the job.
+- `UI::PulseIntervalMicros()` measures the real gap between two pulses. The machines use it
+  to compute gate lengths. The guard accepts a gap between 2,000 and 200,000 microseconds,
+  which is 12 BPM to 1,250 BPM.
+
+**Serial commands for the clock:** `p` starts and stops. `u` pauses. `x` resets. `[` and `]`
+change the tempo by 5 BPM. `k` turns the MIDI clock output on and off.
+
+**Step colours in `SequencerMachine`:**
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `COL_STEP_INACTIVE` | `COL_WHITE` | A step inside the loop that holds no note |
+| `COL_STEP_ACTIVE` | `COL_YELLOW` | A step inside the loop that holds a note |
+| `COL_STEP_PLAYHEAD` | `COL_GREEN` | The step that plays now |
+
+⚠️ **The playhead colour is not a free choice on this panel.** The MAX7219 intensity register
+covers one whole fin of 16 steps, so no code can dim one LED. Colour is the only control.
+White uses 3 dies, yellow uses 2 and green uses 1, so a 1-die playhead reads clearly against
+white. ⚠️⚠️ **The fin in slot 3 has an intermittent fault, and no playhead colour avoids it.**
+Read `docs/16-channel-sequencer-hardware.md` → "The green plane and the LOAD pin".
+
+### The channel select LED shows note activity *(2026-12-08)*
+
+`UI::PaintControlRows()` paints the select row in four states, in this order:
+
+1. The channel is in Edit mode. The LED blinks between red and the machine colour at
+   `BLINK_MS`, 250 ms.
+2. The channel is selected. The LED holds the machine colour.
+3. `Machine::NoteFlashActive()` is true. The LED holds the machine colour for
+   `NOTE_FLASH_MICROS`, 60 ms, after each note-on.
+4. No condition above is true. The LED is dark.
+
+🔑 State 3 needs no transport state. A muted channel never reaches its note-ons, and a
+stopped clock sends none, so both go dark with no test for them.
+
+### MIDI note entry from the DIN input *(2026-12-08)*
+
+The operator holds a step button and plays a key. The step takes up to four notes.
+
+- `UI::PollNoteEntry()` runs in each `Update()`. It needs all three of these at the same
+  time: a channel is selected, that channel is in Edit mode, and one step button is held.
+- ✅ Edit mode is required. The user manual puts "Change notes via external midi keyboard"
+  under "Changing the sequence", which opens with "Changes are only possible while the
+  channel is in edit mode".
+- `Machine::OnNoteEntry(stepIndex, note, velocity)` writes the note. It fills NOTE 1 to
+  NOTE 4 in order. When all four hold a note, the list shifts and the new note takes NOTE 4.
+- The velocity writes `Step.Volume`. The step then sets `State` to true.
+- 🔑 `UI` marks the held step button as used, so its release gives no event. Without that
+  rule the release toggles the step off again and overwrites NOTE 1.
+- ❓ The gesture does not capture LENGTH. It does not filter on `Channel.MidiInChannel`.
+  **Neither point is decided.**
+
+#### ⚠️ The DIN input receives nothing — Blocked
+
+- `Midi::MidiController::PollDin()` parses Serial2. It handles running status. It treats a
+  note-on with velocity 0 as a note-off.
+- Serial command **`m`** prints every received byte as hex, and prints a decoded line for
+  each note-on. `i` prints the total byte count.
+- ✅ The firmware port is correct. The netlist gives Teensy pin 7 as `/MIDI_IN_POST_OPTO`,
+  which is Serial2 RX2, fed from `U11` pin 6 and `R20`.
+- ⚠️ A working MIDI OUT proves nothing about the input. OUT uses Teensy pin 8 through `U12`,
+  with no opto-isolator.
+- 🔑 The prime suspect is the header silk order. MIDI IN reads `D4, D5`. Both OUTs read
+  `GND, D5, D4`. A socket wired by a copy of an OUT reverse-biases the 6N138 LED. That gives
+  silence and no damage, because `D17` clamps it.
+- ⚠️ `SendToMaxChain()` and `SendToMaxChainPerChip()` hold `noInterrupts()` across a whole
+  20-byte shift. One DIN byte takes 320 microseconds at 31250 baud. ❓ **The interrupt-off
+  window is not measured, so this link to the silence is not established.**
 
 ### Open questions
 
-1. ✅ **Long press — answered 2026-12-07.** See [Long press](#long-press) above. The
-   machines doc had already fixed the threshold and the "no press on release"
-   rule, and `UI` now implements both forms.
-2. ❓ **No document specifies the default value of a field.** `Step` and `Channel` are plain
-   structs with no initialisers. This keeps the layout byte-exact. The owner of the load
-   code must set the defaults.
+1. ✅ **Long press — answered 2026-12-07.** See [Long press](#long-press) above.
+2. ✅ **Default values — answered 2026-12-08.** `ChannelHelper` holds every default.
+   The model structs stay plain, so the layout stays byte-exact. ⚠️ A channel holds no valid
+   value until `ResetAll()` or the load code runs.
 3. ❓ **`Pulse()` is empty on every machine.** Five items are owed, and `SequencerMachine.h`
    lists them: the divider, the step counter, the message order, the note-off after LENGTH,
-   and the LED update. No document assigns this work to a machine or to the shell.
+   and the LED update. ❓ **Nothing owns the fan-out either.** With no `Shell`, the 16-wide
+   `Pulse()` loop has no home. `UI` or the sketch must take it.
 4. ❓ **The LED functions write through to the chain.** Each call sends a maximum of three
    frames. This is correct for touch feedback. A repaint of all 160 LEDs needs a maximum of
    480 frames. The playhead animation needs the frame compositor that the
-   [machines doc](16-channel-sequencer-machines.md) specifies. No module owns that
-   compositor.
-5. ✅ **`UI` is validated on hardware — 2026-12-07, by the human.** Steps 2 to 6 of the
-   manual's first sequence work on the panel. The button read, the debounce, the long press,
-   the panel index map, the two hardware reversals and the LED colours are therefore proven
-   on real hardware. ⚠️ **Two single buttons stay dead** (`row4` STEP 6, `row7` STEP 9), and
-   these gestures are **not** exercised yet: copy a step, the green-hold length gesture, a
-   focus change between two channels, and every machine except channel 1.
-6. ❓ **No document gives the blink rate** of the programming-mode LED, or the phase source
-   it should follow. `Shell::BLINK_MS` is 250 ms, which gives 2 Hz. The machines doc says
-   the compositor needs one global wall-clock phase for blink, fastblink and burst, so the
-   rate belongs there. The shell holds it until that compositor exists.
+   [machines doc](16-channel-sequencer-machines.md) specifies. No module owns that compositor.
+5. ⚠️ **Validation is owed again.** Steps 2 to 6 ran on the panel on 2026-12-07, against the
+   `Shell` code. The 2026-12-08 restructure rewrote the path of steps 2, 3 and 6. The button
+   read, the debounce, the long press, the panel index map, the two hardware reversals and the
+   LED colours are unchanged and stay proven. ⚠️ **Two single buttons stay dead** (`row4`
+   STEP 6, `row7` STEP 9), and these gestures are **not** exercised yet: copy a step, the
+   green-hold length gesture, a selection change between two channels, muting a channel that
+   is not selected, and every machine except channel 1.
+6. ❓ **No document gives the blink rate** of the programming-mode LED, or the phase source it
+   should follow. `UI::BLINK_MS` is 250 ms, which gives 2 Hz. The machines doc says the
+   compositor needs one global wall-clock phase for blink, fastblink and burst, so the rate
+   belongs there. `UI` holds it until that compositor exists.
 7. ❓ **Does copy-a-step need the source step to be long-pressed?** The user manual says
-   "long press one step and press another step button to copy". The UI diagram's code tests
-   only `pressed.single()`, so **any** held step copies, with no hold time.
-   `SequencerMachine` follows the diagram. `UI::IsLongPressed()` now exists, so the machine
-   can test the hold if that is what you want. The machines doc points at this gesture as
-   the reason the held form must be a bitmap.
+   "long press one step and press another step button to copy". The code tests only
+   `pressed.single()`, so **any** held step copies, with no hold time. `UI::IsLongPressed()`
+   exists, so the machine can test the hold if that is what you want.
+8. ❓ **What does "you lose the changes" mean** when the operator selects another channel
+   during an edit session? The code ends the session and keeps the steps. A true discard needs
+   a 2,056-byte snapshot for each channel in Edit mode.
 
 ---
 ## Decisions Made

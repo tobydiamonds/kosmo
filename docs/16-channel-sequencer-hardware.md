@@ -4665,3 +4665,112 @@ means anything — fix it before trusting any button test.
    ✅ **Version control — `hardware/` IS tracked** *(corrected 2026-10-14; an earlier revision of this item said it was not)*. The module root `kosmo 16 channel sequencer/` is its own git repo — remote `tobydiamonds/kosmo-16-channel-midi-sequencer`, branch `master` — and it tracks `hardware/`, `tests/` and `firmware/`. Its own `.gitignore` excludes the regenerable bulk: `.history/`, `*-backups/`, `*.kicad_prl`, `fp-info-cache`, and fabrication output (`*.gbr`, `*.drl`, `*.zip`). **Commit before starting a respin rather than taking a manual copy.** ⚠️ The workspace `.gitignore` lists this path under "Sub-module git repos (managed independently)" — that is a nested-repo marker, not an exclusion; do not remove it to "start tracking" the folder.
 
 *LED sourcing is resolved: standard radial RGB parts throughout, one part number, **common anode** (confirmed on the bench), leads bent by hand. No right-angle or otherwise specialised LEDs are required.*
+
+---
+
+## The green plane and the LOAD pin — the slot 3 step row *(2026-12-08)*
+
+**Status: In progress.** The cause is a candidate list. Nobody has metered the pads.
+
+### What the operator saw
+
+The firmware played at 120 BPM. One channel was selected, with 16 steps in the loop. The
+playhead was red. When the playhead reached step 3, every odd LED in the first step row
+changed from white to red. The row returned to normal at step 4. The operator reported it on
+alternate passes.
+
+The first step row is `_ledFb[2]`, which is the fin in **slot 3**.
+
+### ⚠️⚠️ The colour theory was WRONG — read this before you repeat it
+
+The playhead colour sets which colour planes the firmware writes. White is red plus green
+plus blue, so a playhead that keeps a plane on never writes that plane. Three builds ran:
+
+| Playhead | Planes the firmware writes | First result | Final result |
+|---|---|---|---|
+| Red | green + blue | fault | fault |
+| Blue | red + green | fault | fault |
+| Green | red + blue | **looked clean** | ⚠️ **fault, after a longer watch** |
+
+🔑🔑 **All three colours fail. The colour is not the trigger.** The green build looked clean
+because the watch was too short.
+
+⚠️ **This repeats a documented error of this rig twice over.** A first-seconds snapshot is
+not a pass, and the old 60-second standard is too short. **Watch for 10 minutes or more
+before you call any LED test a pass.** The green build produced a confident 🔑 finding that
+was false, and it was almost committed to these docs.
+
+### What the result does exclude
+
+- ✅ **The LED current is not the trigger.** The fault was identical at every intensity
+  value, from `0x01` upward.
+- ✅ **A second lit step row stays clean.** That row carries the same all-white load, on the
+  same shared `CLK` and `LOAD` bus. So neither the load nor the shared bus is the trigger.
+- ✅ **The shift path on the slot 3 board is good.** Data for slots 4 to 10 travels *through*
+  slot 3's shift register, and those rows are correct. Only slot 3's own latch takes a wrong
+  value.
+- 🔑 **This makes a starved `V+` less likely than usual on this rig.** A chip below its
+  supply headroom corrupts what it shifts onward as well. This one does not. ⚠️ It is not
+  excluded. Only a millivolt reading at the leg under load excludes pin 19.
+
+### The pad positions, read from the PCB
+
+Source: `hardware/kosmo-16-channel-sequencer-row-board/kosmo-16-channel-sequencer-row-board.kicad_pcb`,
+footprint `U1`. ⚠️ Read pad to net from this file, never from a pin table.
+
+| Chip pad | Net |
+|---|---|
+| 10 | `/DIG_5` |
+| **11** | **`/DIG_1`** |
+| **12** | **`/MAX_LOAD`** |
+| **13** | **`/MAX_CLK`** |
+| 14 | `/SEG_A` |
+
+🔑🔑 **`/MAX_LOAD` on pad 12 sits between `/DIG_1` on pad 11 and `/MAX_CLK` on pad 13.**
+`/MAX_LOAD` is the pulse that tells the chip when to copy its shift register into a display
+register. A bridge or a leakage path from pad 12 to either neighbour disturbs that pulse. The
+chip then copies a word that belongs to a fin further down the chain. Those fins were dark
+and held `0x00`, which is the pattern the operator saw.
+
+🔑 Leakage to pad 13 (`/MAX_CLK`) explains an intermittent fault with no colour preference,
+because the clock pulses in every frame. ❓ This is an inference from the pad positions and
+the symptom shape. **It is not measured.**
+
+### Next steps, in order
+
+1. ⚠️ **A slot swap is not possible. The fins are soldered to the front panel.** Metering is
+   the only method left for this fault.
+2. Switch the power off. Meter for continuity between `U1` pad 11 and `U1` pad 12 on the slot
+   3 board.
+3. Switch the power off. Meter for continuity between `U1` pad 12 and `U1` pad 13 on the same
+   board.
+4. Inspect pads 11, 12 and 13 under magnification for a solder bridge.
+5. ⚠️ A repair at pin 12 is already on this rig's record. The 2026-11-10 work sent a repair to
+   pin 12 when pin 19 was bad. A leftover bridge from that work is a candidate.
+6. ⚠️ `BOARD_NAME` labels positions, not boards. Confirm which physical board sits in slot 3,
+   and write it down.
+7. ❓ Also unverified on this fin: the 10 microfarad and 100 nanofarad decoupling at pin 19.
+8. ✅ Validate any work on this board with `e` and then `a` on that fin, for 10 minutes or
+   more. `e` clears all eight `SEG` lines and all six `DIG` lines. "It lights" under `o` hides
+   a fault.
+
+### A second, separate fault on slot 1
+
+⚠️ The channel select row shows **green** where the firmware asks for **yellow**. Yellow is
+red plus green, so the **red plane does not light** on that row. The select row is
+`_ledFb[0]`, which is the fin in **slot 1**. `SendToMaxChainPerChip()` sends index 9 first
+and index 0 last, so index 0 lands in the first slot.
+
+Red works on the step row, so red is not broken everywhere.
+
+**The test, not yet run:** press each of the 16 select buttons one at a time. Write down
+which light yellow and which light green.
+
+| Select button | LED | Red comes from |
+|---|---|---|
+| 1st, 3rd, 5th and so on | D16, D14, D12 and so on | `DIG_5` |
+| 2nd, 4th, 6th and so on | D15, D13, D11 and so on | `DIG_2` |
+
+- Every other one is green — one dead `DIG` line on that fin.
+- All 16 are green — both red lines are out on that fin.
+- Only one is green — one LED's red die, or one joint.

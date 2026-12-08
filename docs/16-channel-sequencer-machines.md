@@ -9,7 +9,7 @@ Companion to [16-channel-sequencer.md](16-channel-sequencer.md) (behaviour) and
 
 | Aspect | State |
 |---|---|
-| The shell / machine split | ✅ **Ratified** — the user manual specifies a machine per channel |
+| The UI / machine split | ✅ **Ratified** — the user manual specifies a machine per channel |
 | Input ownership table | **Settled** as the working model |
 | Gesture recognition rules | **In progress** |
 | Sequencer machine | Step gestures **settled**; colour **YELLOW**; ALT layer undefined |
@@ -21,7 +21,7 @@ Companion to [16-channel-sequencer.md](16-channel-sequencer.md) (behaviour) and
 | Arpeggio machine colour | ✅ **MAGENTA** *(2026-10-06)*. Cycle order: sequencer → chord → drone → arpeggio → drum |
 | Modes | ⚠️ **Two, not three** — the manual's 2026-10-06 revision makes **edit mode the recording mode**, so `TrackMode` loses `REALTIME_EDIT`. Edit blinks the machine colour against **red**; in play mode the LED is dark while the channel sends no MIDI |
 | Machine statefulness | ✅ **Stateless — ratified 2026-10-06.** 5 singletons; persisted state in `Channel` (`EXTMEM`), runtime state in `ChannelRuntime[16]` (RAM2). Closes collision 7. ⚠️ **Since 2026-10-09** `pulse()` reads the **RAM-resident copy** of the active part, not `EXTMEM` — see [Memory Model](16-channel-sequencer.md#memory-model--decided) |
-| Firmware | **Not started** |
+| Firmware | **Started** — `UI` owns the panel and the logic, one machine per channel. Steps 2 to 6 of the manual were validated on hardware 2026-12-07. ⚠️ The 2026-12-08 restructure moved the mode, the mute and the two control rows into `UI`, so that validation is owed again |
 
 ✅ **The machine concept is ratified, and the precedence has changed.** The
 [user manual](16-channel-sequencer-user-manual.md) is the **source of truth** as of 2026-10-05, and
@@ -60,48 +60,76 @@ The bridge is that boundary.
 
 Every physical input in the module, its scope, and who interprets it.
 
-✅ **A shell now exists in code** (`src/Shell.h`, 2026-12-07 — awaiting validation). It holds
-the rows of this table that say **Shell** for the yellow button, the green single click, the
-channel select LED and the channel state LED. It also holds the 16 channels and the 16
-machine pointers, and it is the one `UiListener` of the `UI` object.
+✅ **There is no shell class. `UI` (`src/UI.h`) holds the panel and the logic** (2026-12-08 —
+awaiting validation). It owns every row of this table that says **UI**: the yellow button, the
+green single click, the channel select LED and the channel state LED. It also owns the 16
+machine pointers, the selected channel, the mode of each channel and the mute state of each
+channel. The sketch owns the 16 `Models::Channel` structs, because a channel outlives its
+machine. `UI` sends the step buttons straight to the machine of the selected channel, and it
+sends them **only when a channel is selected**. A machine receives no other button and a
+machine implements no listener interface.
 
-⚠️ **Three gaps stay open in the code.** The shell does not own the clock, so nothing calls
-`Pulse()`. The frame compositor does not exist, so the shell blinks the programming-mode LED
-itself at 250 ms per half. ❓ The "single click" rule of the green button has no written
-test to separate a click from the release of a held modifier, and the shell uses a rule that
-no document gives. See
-[the firmware section](16-channel-sequencer.md#what-a-green-release-means).
+⚠️ **Three gaps stay open in the code.** `UI` does not own the clock, so nothing calls
+`Pulse()`. The frame compositor does not exist, so `UI` blinks the programming-mode LED
+itself at 250 ms per half, and ❓ no document gives that rate. ❓ The "single click" rule of
+the green button has no written test to separate a click from the release of a held modifier.
+`UI` marks every held button of a gesture as **used**, and a used button gives no event on its
+release, so the green button of a length gesture does not change the mute state when the
+operator lifts it. No document gives that rule.
 
 | Input | Count | Scope | Interpreted by |
 |---|---|---|---|
-| Yellow button (mode) | 16 | Per channel | **Shell** — focus, mode, machine select |
-| Green button (enable) — single click | 16 | Per channel | **Shell** — enable / disable |
-| Green button — held | 16 | Per channel | **Shell** gesture; machine supplies the slots |
+| Yellow button (mode) | 16 | Per channel | **UI** — focus, mode, machine select |
+| Green button (enable) — single click | 16 | Per channel | **UI** — enable / disable |
+| Green button — held | 16 | Per channel | **Machine** — the result differs by machine type |
 | Black step button | 128 | Focused channel | **Machine** |
 | Rotary encoder | 12 | Focused channel | **Machine**, via its descriptor |
 | Encoder push switch | 12 | Focused channel | **Machine**, via its descriptor |
 | MIDI IN (DIN) notes | — | Focused channel | **Machine** |
-| CLOCK IN (24 PPQN) | 1 | Global | **Shell** → `pulse()` |
-| RESET jack | 1 | Global | **Shell** → `reset()` |
-| Serial link (transport, part index, CLI) | 1 | Global | **Shell** |
+| CLOCK IN (24 PPQN) | 1 | Global | **UI** → `pulse()` |
+| RESET jack | 1 | Global | **UI** → `reset()` |
+| Serial link (transport, part index, CLI) | 1 | Global | **UI** |
 
 | Output | Count | Scope | Driven by |
 |---|---|---|---|
-| Mode LED | 16 | Per channel | Machine supplies colour + step flash; **shell composes** with mode and selection |
-| State LED | 16 | Per channel | **Shell** — track enabled |
+| Mode LED | 16 | Per channel | Machine supplies colour + step flash; **UI composes** with mode and selection |
+| State LED | 16 | Per channel | **UI** — track enabled |
 | Step LED | 128 | Focused channel | **Machine** |
 | Display windows | 15 (42 digits) | Focused channel | **Machine**, via its descriptor |
+
+### What `UI` decides before a machine sees anything
+
+These four rules are in the code as of 2026-12-08. ⚠️ They are **awaiting validation**.
+
+1. **A step button reaches a machine only when a channel is selected.** At power-on no channel
+   is selected, so the 128 step buttons do nothing and the step LEDs stay dark. The first press
+   of a yellow button selects a channel.
+2. **The yellow row and the green row always work.** `UI` handles both rows itself, so both work
+   with no channel selected. A short press of a yellow button selects that channel. A press of a
+   green button enables or disables the MIDI output of that channel, **on any channel**, and not
+   only on the selected channel. The operator can therefore mute and unmute other channels while
+   one channel is in Edit mode.
+3. **A new selection ends an edit session.** When channel X is in Edit mode and the operator
+   selects channel Y, channel X returns to Play mode and Y becomes the selected channel. Only
+   one channel can be in Edit mode.
+   ⚠️ **The code ends the edit session only.** It keeps every step that the operator wrote into
+   channel X, because there is no snapshot buffer and no undo. ❓ If "you lose the changes" must
+   also return channel X to its state at the start of the session, then the module needs a
+   per-channel snapshot of 2,056 bytes. **That is not decided.**
+4. **A held button of a gesture gives no event on its release.** `UI` marks each held button as
+   used when it delivers the gesture. A long press works the same way: that button gives no
+   release event either.
 
 **Why the grid and the encoders are focus-scoped.** Only one track's sequence is displayed at a
 time, so on any frame **15 of 16 machines receive no step input and no encoder input, and must still
 pulse correctly**. Handing every machine a reference to the whole UI makes that a convention;
 putting focus in the interface makes it impossible to get wrong. See [The interface](#the-interface).
 
-**Why the shell owns enable/disable.** A disabled track advances its step counter and sends no MIDI.
+**Why UI owns enable/disable.** A disabled track advances its step counter and sends no MIDI.
 That gating belongs in the channel's MIDI sink, not in four separate machines. Machines are *told*
 `enabled` so they can render differently; they must not implement the gating.
 
-**Why the shell owns note-offs.** Every note-on needs a guaranteed note-off on stop, reset, part
+**Why UI owns note-offs.** Every note-on needs a guaranteed note-off on stop, reset, part
 change, track disable, clock loss **and machine swap**. A per-track `VoiceTracker` owned by the
 channel can flush regardless of which machine is loaded, or whether one is loaded at all. Machines
 emit through it and never touch the MIDI router directly — which is also what keeps port binding
@@ -154,9 +182,9 @@ sequencer, chord and arpeggio machines, and a drum lane. The **drone machine** h
 so green plus a press does nothing there.
 
 ⚠️ **The owner of rule 1 changed on 2026-12-07** *(from the human)*. The **machine** resolves this
-gesture now, not the shell. The reason is that the result differs by machine type, which is exactly
+gesture now, not `UI`. The reason is that the result differs by machine type, which is exactly
 what a machine is for. `Machines::SequencerMachine::OnStepButtonPressed()` holds the sequencer's
-version. An earlier revision of this table gave the gesture to the shell and stated that the machine
+version. An earlier revision of this table gave the gesture to the shell role and stated that the machine
 never sees it. **That reading is superseded.**
 
 ❓ **What a step press does in play mode is undefined.** The example logic on the board guards on
@@ -180,7 +208,7 @@ latched on a channel that no longer has the grid.
 struct ChannelInput {
   uint32_t  nowMs;
   TrackMode mode;          // PLAY | EDIT   ⚠️ two states, not three — see below
-  bool      enabled;       // shell gates MIDI on this; machines must not
+  bool      enabled;       // UI gates MIDI on this; machines must not
   bool      clocked;       // false after the clock-loss timeout
 };
 
@@ -234,13 +262,13 @@ no-SD-writes-while-playing rule have to be enforced, and nowhere else.
 ⚠️ **`mode` has two states, not three** *(user manual, 2026-10-06)*. `REALTIME_EDIT` is gone — the
 manual makes **edit mode itself the recording mode**, blinking the machine colour against red. Two
 consequences for machines: `midiIn` can now arrive with **no step held** (that is the live-recording
-path, quantised to the closest step by the shell), and a machine that does not want live notes has to
+path, quantised to the closest step by `UI`), and a machine that does not want live notes has to
 ignore them rather than rely on a mode that excluded them. See the
 [main doc](16-channel-sequencer.md#modes).
 
 ⚠️ **And `ChannelOutput` has a third thing to say.** In play mode the select LED is **dark while the
 channel sends no MIDI**, so something has to know whether MIDI is flowing — either the machine reports
-it beside `modeColour`, or the shell derives it from the scheduler's output queue. ❓ Which of the two
+it beside `modeColour`, or `UI` derives it from the scheduler's output queue. ❓ Which of the two
 is a firmware decision rather than a planning one — but the signal has to exist somewhere, and it is
 not in the struct above.
 
@@ -525,7 +553,7 @@ mode.
   gate pattern it lands in is wherever the counter had reached — so enabling during an off column gives a
   note that sounds and is then cut at the next change, rather than a clean entry on column 1.
 
-✅ **Timing is clock-derived off the rising edge**, in common with every other machine, so the shell
+✅ **Timing is clock-derived off the rising edge**, in common with every other machine, so `UI`
 owes this machine no enable event: it samples `enabled` on the incoming 24 PPQN and acts on the first
 pulse at which it observes the channel enabled.
 
