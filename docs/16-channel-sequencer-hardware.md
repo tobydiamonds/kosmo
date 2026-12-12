@@ -3783,7 +3783,7 @@ Not a separate board — these live on the lobe of the [Master + Bus Board](#mas
 | SERIAL-BUS / CAN-BUS headers | — *(not in the original intent; found on the board)* | ⚠️ **`J33` "SERIAL-BUS" (RX/TX/GND) and `J32` "CAN-BUS" (CTX/CRX/GND) have only pin 1 (GND) connected.** Signal pins sit on auto-named nets (`Net-(J33-Pin_2)`, `Net-(J33-Pin_3)`) and reach nothing. See below |
 | CLOCK IN → CLOCK OUT | **Hardware pass-through** — 5 V in at `J21`, copied to `J18`, tapped down to an interrupt pin. Teensy not in the path | ⚠️ `J21` exists but its `D20` lands on the **same net as Teensy 6**, which drives the output buffer — input and output are one node. Needs splitting; see below |
 | RESET | Jack or button to an interrupt-capable pin | ⚠️ `J19` + `D19` + `R24` 10 K pull-up — the diode faces the wrong way, so the pin can never be pulled low. See below |
-| MIDI IN | Opto-isolated (H11L1 or 6N138) | ✅ `U11` 6N138, `R19` 220 Ω, `D17`, `R21` 10 K, `R20` 1 K |
+| MIDI IN | Opto-isolated (H11L1 or 6N138) | ✅ `U11` 6N138, `R19` 220 Ω, `D17`, `R21` 10 K, `R20` 1 K. ✅ **Receives MIDI, validated 2026-12-09** — ⚠️ it was silent until that date because `U11` **was not in its socket**; see the note below the flying-lead mapping |
 | MIDI OUT A + B | **One UART TX** through two independent series-resistor buffers — the outputs are duplicates | ✅ 220 Ω in all four legs (`R22`/`R23` +5 V, `R30`/`R67` driver). ⚠️ both driver legs still share `U12.4` |
 | MAX7219 level shifting | 74AHCT125 at 5 V | ✅ **`U33` wired and verified** — four channels, power unit on `/+5V`, all four `OE` tied low (⚠️ pin 13 via Teensy pad 34, not the `GND` net) |
 | 3.3 V supply | Bus-supplied; **no local LDO** | ✅ `/+3V3` from `J30.2`, kept separate from `/TEENSY_3V3` by design |
@@ -3888,6 +3888,105 @@ The jacks and the three MIDI DIN sockets are **panel-mount, wired directly to th
 **The MIDI OUT `GND` lead goes to DIN pin 2 — the centre lug — and nowhere else.** Do not also bond it to the socket shell or the panel: the shell is chassis, and tying signal ground to it recreates the loop that item 4 above exists to avoid. Grounding pin 2 at the OUTs and leaving it open at the IN is the MIDI spec's asymmetry, and it is deliberate.
 
 ✅ **Swapping 4 and 5 is not destructive.** On the IN, `D17` clamps the reverse and the port simply receives nothing; on an OUT the loop just never completes. It fails silently, so check it at bring-up rather than assuming.
+
+###### ✅ MIDI IN receives — and the fault was a missing chip *(2026-12-09)*
+
+**`U11`, the 6N138 opto-coupler, was not fitted.** The human inserted it and the input
+received MIDI at once. ✅ That also clears the `J13` socket wiring as built, so the
+reverse-bias theory above did **not** cause this fault. ⚠️ The silk difference between the
+three headers is still real — keep reading the silk per socket.
+
+🔑🔑 **A missing chip and a mis-wired net give the same symptom: total silence, no damage.
+So confirm that every socketed chip sits in its socket before you meter a net.** One
+diagnosis session on 2026-12-08 ran against a part that was not there. ❓ Which other chips
+on this board sit in sockets is **not recorded** — check the board before you trust a net
+reading on any of them.
+
+⚠️ **Note entry from a keyboard is not validated.** The port receives bytes. The firmware
+gesture is a separate claim.
+
+###### ✅ The received bytes were corrupt — the opto was a tired salvaged part *(2026-12-09)*
+
+**Resolved. `U11` was a 6N138 salvaged from a system that last ran more than ten years ago.
+It passed current and it switched, but too slowly. A second 6N138 fixed it, and the loopback
+is clean at 31250 baud.**
+
+🔑🔑 **An optocoupler that "was working" in an old system is not a known-good part.** The
+LED loses output over years, the current transfer ratio falls with it, and the output stage
+then switches marginally instead of cleanly. ⚠️ The mechanism inside the old part is **not**
+established. What is established is that the fault followed the part.
+
+**The bit-level signature, and it is the reusable part of this.** One G# key press printed a
+stream of `C1` status bytes with one data byte each, plus `11 30 40` and many `00`. The
+loopback then showed the rule:
+
+| On the wire | Arrived as | The lost bit |
+|---|---|---|
+| `90` note-on | `80` note-off | bit 4, an isolated 1 |
+| `F8` clock | `F0` | bit 3, the first 1 of a run of five |
+| `30` note 48 | `20` | bit 4, the first 1 of a run of two |
+| `29` note 41 | `21` | bit 3, an isolated 1 |
+| `67` velocity 103 | `47` | bit 5, the first 1 of a run of two |
+
+🔑 **Every loss is the FIRST 1 of a run, and runs of 1s survive.** That is one fault and one
+direction: the rising edge at the opto output arrives late, so a 1 that follows a 0 has not
+crossed the logic-high threshold when the Teensy samples it. Read that pattern and you do not
+need a scope.
+
+⚠️ **The firmware was never at fault, and it looked as if it was.** A received `0x80` is a
+note-off, and the parser drops note-offs by design, so note entry never saw a note-on.
+
+**Three tests did the work, and each one is reusable.**
+
+1. 🔑 **The DIN loopback.** One cable from MIDI OUT A into MIDI IN. The Teensy drives both
+   ends, and its transmitter was already proven, so this excluded the keyboard, its cable and
+   its settings in one step.
+2. 🔑🔑 **The slow-baud A/B.** It moves the transmitter and the receiver together, 31250
+   against 3125. Clean at 3125 and corrupt at 31250 proves the input cannot follow the edges,
+   and it excludes every static fault at once — a wiring, polarity or parser fault corrupts
+   at any rate. **No instrument talks at 3125, so this works only with the loopback cable
+   in.** ⚠️ A serial command `b` did this on the day. **It was REMOVED on 2026-12-09 at the
+   human's request.** To repeat the test, change `MIDI_BAUD` in `src/MidiController.h`. A
+   comment at that constant records the method.
+3. **The passives, metered before the part was blamed.** `R20` 1 kΩ **in circuit** from
+   Teensy pin 7 to the 3.3 V rail, which proves both joints and not just the part.
+   `R21` 10 kΩ. `R19` 220 Ω.
+
+⚠️⚠️ **One trap cost a whole round of wrong analysis.** `benchPattern()` printed "notes 57,
+60, 63, 66" while writing 45, 48, 41 and 43. I compared the received bytes against that
+message and read a clean capture as corrupt. 🔑 **Take the expected values from the code that
+writes them, never from the message that describes them.** The message is fixed.
+
+✅ **The input circuit is correct. Read pad to net from `kosmo-16-channel-sequencer-main-board.kicad_pcb`:**
+
+| Net | Pads on it |
+|---|---|
+| `Net-(D17-K)` | `J13` pad 1 → `R19` 220 Ω → `U11` pad 2, the LED anode |
+| `Net-(D17-A)` | `J13` pad 2 → `U11` pad 3, the LED cathode, plus `D17` |
+| `/MIDI_IN_POST_OPTO` | `U11` pad 6 → `R20` pad 2 → Teensy pad 9, which is pin 7, RX2 |
+| `/TEENSY_3V3` | `R20` pad 1 — so **`R20` 1 kΩ is the pullup to 3.3 V**, not a series resistor |
+| `GND` | `R21` pad 1 — **`R21` 10 kΩ runs from `U11` pad 7 to ground** |
+
+That matches the MIDI specification's own circuit. Current ON is logic 0, the LED pulls
+pin 6 low, and the pullup gives the idle mark. `R21` on pin 7 is the 6N138's turn-off
+speed-up resistor, and `R20` at 1 kΩ to 3.3 V is a fast pullup at a safe level.
+
+✅ **Also proven:** the baud is 31250 at both ends, and the working MIDI OUT proves that same
+Serial2 clock. The flying-lead polarity at the socket is right, and a reversed LED would give
+silence rather than bytes.
+
+🔑 **The loop current, for the next time this circuit is in question.** The loopback drives
+about **5.4 mA** through the opto LED: (5 V − 1.3 V LED − 0.1 V driver) ÷ 660 Ω, across
+`R22` 220 Ω, `R19` 220 Ω and `R30` 220 Ω. ⚠️ `R19` matters in **both** directions. Too large
+starves the LED. Too small is also bad, because a 6N138 driven hard saturates its Darlington
+deeply and then takes **longer** to turn off.
+
+❓ **Still never verified on this input:** the switching times against a datasheet for the
+part in hand, and whether the panel's LED drive injects anything into these flying leads. The
+hardware doc asks for twisted pair with its own ground return on every jack lead, and the
+fins switch up to 1.8 A at about 6.4 kHz nearby. **The intensity A/B was never run** — with
+the loopback in and the monitor on, press `-` down to `0x01` and `+` back up, and watch
+whether the byte pattern moves. It is the cheapest noise test this module has.
 #### What is actually drawn — the panel I/O item by item
 
 ##### Clock — a hardware pass-through, decided 2026-09-18
@@ -4595,6 +4694,7 @@ means anything — fix it before trusting any button test.
 
    | Check | Why it is first |
    |---|---|
+   | **Every socketed chip is in its socket** | 🔑 Do this before you meter any net. An empty socket and a mis-wired net give the same symptom. `U11`, the MIDI IN 6N138, was missing and cost a whole diagnosis session — see [MIDI IN receives](#-midi-in-receives--and-the-fault-was-a-missing-chip-2026-12-09). |
    | ~~**`Conn_02x10` numbering — CCW vs odd/even** (item 9)~~ | ✅ **Closed 2026-10-14 — CCW is correct.** Was the only remaining single mistake that could destroy 25 chips. |
    | **MAX7219 footprint vs the chips in hand** (item 14) | ⚠️ Still open, but the question has changed: `U1` is fitted and working on a fabbed board, so this is no longer "can the chips be mounted" but "is the method repeatable for the other 15, and robust enough to gig". Record the method before deciding. |
    | **Fit one LED at `D7`** | Confirms pair 3 (`SEG_D`) and so the whole pair→bit map beyond the three pairs the bring-up exercised. One part, and it closes the matrix. |

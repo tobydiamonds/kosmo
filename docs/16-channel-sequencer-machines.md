@@ -16,12 +16,12 @@ Companion to [16-channel-sequencer.md](16-channel-sequencer.md) (behaviour) and
 | Chord machine | Note semantics **settled**; colour ❓ (was YELLOW, which the sequencer now holds) |
 | Drum machine | **Specified** — 8 lanes × 16; per-lane settings held on each lane head; divider channel-wide. Paging open |
 | Arpeggio machine | **In progress** — generated from NOTE 1 + scale; pattern and octave range on the ENV encoder; pattern list `TBD` |
-| Drone machine | **Specified** 2026-10-05 — notes, scale lock, gate pattern, sine CC modulators, row map, colour GREEN, timing. ✅ Re-enable phase resolved 2026-10-06: **picks up the running counter** |
+| Drone machine | ✅ **IMPLEMENTED in firmware 2026-12-12** — `src/machines/DroneMachine.h`, awaiting hardware validation. Nine readings had no document, and the [main doc](16-channel-sequencer.md#the-drone-machine-2026-12-12) lists them. **Specified** 2026-10-05 — notes, scale lock, gate pattern, sine CC modulators, row map, colour GREEN, timing. ✅ Re-enable phase resolved 2026-10-06: **picks up the running counter** |
 | Chord machine colour | ✅ **CYAN** *(2026-10-06)* |
 | Arpeggio machine colour | ✅ **MAGENTA** *(2026-10-06)*. Cycle order: sequencer → chord → drone → arpeggio → drum |
 | Modes | ⚠️ **Two, not three** — the manual's 2026-10-06 revision makes **edit mode the recording mode**, so `TrackMode` loses `REALTIME_EDIT`. Edit blinks the machine colour against **red**; in play mode the LED is dark while the channel sends no MIDI |
 | Machine statefulness | ✅ **Stateless — ratified 2026-10-06.** 5 singletons; persisted state in `Channel` (`EXTMEM`), runtime state in `ChannelRuntime[16]` (RAM2). Closes collision 7. ⚠️ **Since 2026-10-09** `pulse()` reads the **RAM-resident copy** of the active part, not `EXTMEM` — see [Memory Model](16-channel-sequencer.md#memory-model--decided) |
-| Firmware | **Started** — `UI` owns the panel and the logic, one machine per channel. Steps 2 to 6 of the manual were validated on hardware 2026-12-07. ⚠️ The 2026-12-08 restructure moved the mode, the mute and the two control rows into `UI`, so that validation is owed again |
+| Firmware | **Started** — two of five machines exist: sequencer and drone *(2026-12-12)*. `UI` owns the panel and the logic, one machine per channel. Steps 2 to 6 of the manual were validated on hardware 2026-12-07. ⚠️ The 2026-12-08 restructure moved the mode, the mute and the two control rows into `UI`, so that validation is owed again |
 
 ✅ **The machine concept is ratified, and the precedence has changed.** The
 [user manual](16-channel-sequencer-user-manual.md) is the **source of truth** as of 2026-10-05, and
@@ -145,7 +145,7 @@ Machine-unaware, one implementation, host-testable. Buttons are read as a single
 | Rule | Value |
 |---|---|
 | Debounce | Firmware, on the ~200 Hz poll (the hardware doc has no RC at the '165 inputs) |
-| Long-press threshold | **3000 ms** — ✅ *changed from 1000 ms on 2026-12-07 by the human: 1000 ms was too short* |
+| Long-press threshold | **2000 ms** — ✅ *1000 ms was too short, so the human set 3000 ms on 2026-12-07, then 2000 ms on 2026-12-12* |
 | A button that reaches long-press | emits **no press on release** |
 | Held state | exposed as a continuous bitmap, *not* as events |
 | Double-press | **not implemented** — see below |
@@ -503,6 +503,18 @@ one in the module.
 - How the base encoder layer addresses *a lane's* step rather than a channel's step.
 - What the lane-head LEDs show, given they carry two meanings.
 ### Drone machine
+
+✅✅ **IMPLEMENTED IN FIRMWARE 2026-12-12 — `src/machines/DroneMachine.h`.**
+⚠️ **Status: Executed — awaiting validation on hardware.**
+The code follows this section. Nine points needed a reading that no document gives, and the
+[firmware section of the main doc](16-channel-sequencer.md#the-drone-machine-2026-12-12)
+lists every one of them. The three largest are: one gate column takes 6 × `Divider` pulses,
+so the bar is 96 × `Divider`; the four cluster notes live in the 16 bytes of step 1, because
+`Channel` has no field for them and its size is fixed; and a note entry gesture writes the
+cluster, which answers [open question 32](16-channel-sequencer.md#raised-by-the-manuals-2026-10-06-revision)
+in code and not in the plan. ⚠️ **The scale lock is NOT implemented**, on this or any machine.
+⚠️ **The green-held plus yellow gesture that changes a machine is NOT implemented.** The
+serial command `t` stands in for it.
 
 **Specified 2026-10-05.** Four held notes, a gate pattern and three sine CC modulators — and no step
 sequence. The part-level idea follows The NDLR's Drone (three parameters and a cadence, no steps at

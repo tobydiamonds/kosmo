@@ -1480,7 +1480,7 @@ steps 2, 3 and 6 take, so **the run must be repeated**.
 
 | Step | The manual | The code |
 |---|---|---|
-| 2 | Long press the yellow button of channel 1. The channel select LED blinks between yellow and red | `UI` fires the long press at 3000 ms. `UI::Dispatch()` calls `ToggleMode(0)`, which sets `Mode` to `Edit`, then `SelectChannel(0)`. `UI::PaintControlRows()` blinks yellow against red at 250 ms per half |
+| 2 | Long press the yellow button of channel 1. The channel select LED blinks between yellow and red | `UI` fires the long press at 2000 ms. `UI::Dispatch()` calls `ToggleMode(0)`, which sets `Mode` to `Edit`, then `SelectChannel(0)`. `UI::PaintControlRows()` blinks yellow against red at 250 ms per half |
 | 3 | Press the green button of channel 1. The channel state LED shows green | `UI::Dispatch()` calls `ToggleMute(0)`, which clears `Channel.Mute`. `UI::PaintControlRows()` paints green. ✅ This now works on **any** channel, selected or not |
 | 4 | The first 16 step LEDs show white | `SequencerMachine::Run()` paints step 1 to step `LastStep` white when the step is off. `ChannelHelper::Reset()` sets `LastStep` to 16, which the manual requires |
 | 5 | Press a step button. That step LED changes from white to yellow | `SequencerMachine::OnStepButtonPressed()` inverts `Step.State` and writes NOTE 1 = 57. `Run()` then paints that LED yellow |
@@ -1516,7 +1516,7 @@ No net name shows this.
 
 | Rule | Value |
 |---|---|
-| Threshold | **3000 ms** — `UI::LONG_PRESS_MS`. ✅ *Raised from 1000 ms on 2026-12-07 by the human* |
+| Threshold | **2000 ms** — `UI::LONG_PRESS_MS`. ✅ *Raised from 1000 ms to 3000 ms on 2026-12-07, then lowered to **2000 ms** on 2026-12-12, both by the human* |
 | When it fires | **Once**, at the threshold, while the button is still down |
 | On the release | That button emits **no press**. The long press consumed it |
 | Held form | A **continuous bitmap**, not enter and exit events |
@@ -1610,7 +1610,7 @@ change the tempo by 5 BPM. `k` turns the MIDI clock output on and off.
 |---|---|---|
 | `COL_STEP_INACTIVE` | `COL_WHITE` | A step inside the loop that holds no note |
 | `COL_STEP_ACTIVE` | `COL_YELLOW` | A step inside the loop that holds a note |
-| `COL_STEP_PLAYHEAD` | `COL_GREEN` | The step that plays now |
+| `COL_STEP_PLAYHEAD` | `COL_RED` | The step that plays now. ⚠️ **Changed from `COL_GREEN` to `COL_RED` by the human.** The change sat uncommitted on disk before the 2026-12-12 session, and that session carried it into a commit. ❓ Confirm that red is the colour you want |
 
 ⚠️ **The playhead colour is not a free choice on this panel.** The MAX7219 intensity register
 covers one whole fin of 16 steps, so no code can dim one LED. Colour is the only control.
@@ -1649,22 +1649,205 @@ The operator holds a step button and plays a key. The step takes up to four note
 - ❓ The gesture does not capture LENGTH. It does not filter on `Channel.MidiInChannel`.
   **Neither point is decided.**
 
-#### ⚠️ The DIN input receives nothing — Blocked
+#### ✅ The DIN input works — the opto-coupler was missing *(2026-12-09)*
+
+**`U11`, the 6N138 opto-coupler, was not fitted.** The human inserted it on 2026-12-09. The
+input received MIDI at once. The silence had one cause, and it was an empty socket.
+
+🔑🔑 **A missing chip and a mis-wired net give the same symptom.** Both give total silence
+and no damage. **So confirm that every socketed chip sits in its socket before you trace a
+net.** The 2026-12-08 session ran a net-level diagnosis against a part that was not there.
 
 - `Midi::MidiController::PollDin()` parses Serial2. It handles running status. It treats a
-  note-on with velocity 0 as a note-off.
+  note-on with velocity 0 as a note-off. ✅ Proven by the received notes.
 - Serial command **`m`** prints every received byte as hex, and prints a decoded line for
   each note-on. `i` prints the total byte count.
 - ✅ The firmware port is correct. The netlist gives Teensy pin 7 as `/MIDI_IN_POST_OPTO`,
   which is Serial2 RX2, fed from `U11` pin 6 and `R20`.
-- ⚠️ A working MIDI OUT proves nothing about the input. OUT uses Teensy pin 8 through `U12`,
-  with no opto-isolator.
-- 🔑 The prime suspect is the header silk order. MIDI IN reads `D4, D5`. Both OUTs read
-  `GND, D5, D4`. A socket wired by a copy of an OUT reverse-biases the 6N138 LED. That gives
-  silence and no damage, because `D17` clamps it.
+- ✅ The `J13` socket wiring is correct as built. That excludes the reverse-biased-LED
+  theory for this fault. ⚠️ The silk difference between the three headers is still real —
+  MIDI IN reads `D4, D5` and both OUTs read `GND, D5, D4` — so read the silk per socket on
+  any future cable.
+- ⚠️ A working MIDI OUT still proves nothing about the input. OUT uses Teensy pin 8 through
+  `U12`, with no opto-isolator.
 - ⚠️ `SendToMaxChain()` and `SendToMaxChainPerChip()` hold `noInterrupts()` across a whole
   20-byte shift. One DIN byte takes 320 microseconds at 31250 baud. ❓ **The interrupt-off
-  window is not measured, so this link to the silence is not established.**
+  window is still not measured.** It is no longer tied to an observed fault.
+#### ✅ The firmware was never at fault — the opto was *(2026-12-09)*
+
+Note entry wrote no step. The cause was hardware, and it was outside this firmware: `U11`
+was a 6N138 salvaged from a ten-year-old system, and its output edges were too slow.
+**A transmitted `0x90` arrived as `0x80`** — one lost bit — and `0x80` is a note-off, which
+`PollDin()` drops by design. No note-on ever reached the gesture. Full bench narrative, the
+bit-level signature and the three reusable tests:
+[hardware doc](16-channel-sequencer-hardware.md#-the-received-bytes-were-corrupt--the-opto-was-a-tired-salvaged-part-2026-12-09).
+
+**Three firmware changes came out of the session, and they stay.**
+
+1. ⚠️⚠️ **`src/UI.h` carried a stray `kosmo` appended to a code line** — `SelectChannel()`,
+   at `if (channelIndex >= CHANNELS) return;kosmo`. **This is the second time this corruption
+   has hit this firmware.** The first hit a comment in `src/MidiController.h` on 2026-12-08
+   and reached a commit. This one is on a code line, so **the sketch could not compile**, and
+   the binary on the Teensy was older than the file on disk. ✅ Fixed. 🔑 **Grep a file for
+   `kosmo` and `tobyd` before you trust any compile result.**
+2. ✅ **The serial command `m` prints the reason a note reaches no step.** The gesture needs
+   three conditions at one time, and it failed silently before. The monitor now prints one
+   of: `NO CHANNEL IS SELECTED`, `channel n is in PLAY mode`, `NO STEP BUTTON IS HELD` with
+   the held count, or the write itself as `note nn vel vv -> channel c step s`. 🔑 That trace
+   is what proved the firmware path end to end while the hardware was still broken.
+3. ⚠️ **A serial command `b` switched the DIN baud between 31250 and 3125. It did its job and
+   it was REMOVED the same day, 2026-12-09, at the human's request.** `i` still prints the
+   rate, now as the constant. To repeat the test, change `MIDI_BAUD` in `src/MidiController.h`
+   and patch MIDI OUT A into MIDI IN. A comment at that constant says so.
+
+🔑 **The signature of a rejected gesture**, kept because it is still true: the step turns
+**on** with NOTE 1 = **57**, A3. `UI` marks the held step button as used only after a
+successful write, so a rejected gesture leaves the plain release-toggle to run, and that
+writes the default note.
+
+✅✅ **VALIDATED on hardware 2026-12-09.** The human connected the MIDI keyboard and wrote
+notes into steps. The gesture works: a channel in Edit mode, one step button held, a key
+struck. ⚠️ **What validation covered is one keyboard writing notes.** These are not exercised:
+the fifth note that shifts the list down, note entry on a channel other than 1, and note
+entry while the transport runs.
+
+❓ The gesture captures **no LENGTH** and does **not** filter on `Channel.MidiInChannel`.
+Neither point is decided.
+
+### The drone machine *(2026-12-12)*
+
+✅ **`src/machines/DroneMachine.h` is implemented.** It is the second machine of the five.
+The sketch compiles at FLASH **45,048** and RAM1 variables **76,352**.
+⚠️ **Status: Executed — awaiting validation.** Nothing in this section has run on hardware.
+
+**What the machine does.** It holds a cluster of up to four notes for as long as the channel
+is enabled. It has no step sequence. It reads the 128 step buttons as three row classes.
+
+| Row | Meaning | Default | Press behaviour |
+|---|---|---|---|
+| 1 | The gate pattern, 16 columns | All 16 on | A press toggles that column |
+| 2 to 5 | Not used | Dark | A press does nothing |
+| 6 | The CC1 modulation speed | 0, off | A bar. A press on column *n* lights 1 to *n* |
+| 7 | The CC2 modulation speed | 0, off | A bar |
+| 8 | The CC3 modulation speed | 0, off | A bar |
+
+Column 1 of a bar row carries the second meaning that the manual gives it. When it is the
+only lit column, a press on it clears the row to 0, which is no modulation.
+
+**The gate is a level rule, not an edge rule.** At each column boundary the machine reads the
+gate of the new column:
+
+| The gate of the new column | A note sounds | What the machine sends |
+|---|---|---|
+| on | no | Note-on for each cluster note |
+| on | yes | Nothing. Successive active columns never retrigger |
+| off | yes | Note-off for each sounding note |
+| off | no | Nothing |
+
+That rule gives the transition table of both documents. It also gives the documented result
+of an enable inside an off column: the note sounds at once, and the next column boundary cuts
+it.
+
+**The enable rule is separate.** The machine samples `Mute` on each pulse. On the first pulse
+at which it sees the channel enabled it sends the note-on at once, whatever column the
+counter has reached. A drone that is already enabled when the transport starts therefore
+sounds from the first pulse. The column counter runs while the channel is muted, so a
+re-enable returns the gate in phase with every other channel.
+
+**What the machine uses from the channel:** `Divider`, `Volume`, `Mute` and `MidiOutChannel`.
+It does **not** use `LastStep`, because a drone has no sequence length. Green plus a step
+therefore does nothing, and a long press does nothing, which is what both documents ask for.
+
+**Serial commands.** `t` changes the machine of the selected channel. `7` is a bench fixture:
+it puts the drone on the selected channel, it writes an Am7 cluster, it sets CC1 to one cycle
+for each bar, it sets the divider to 4 and it enables the output. `d` prints the drone state —
+the cluster, the gate row, the column and the three modulators.
+
+#### ⚠️ Nine readings that no document gives
+
+Each item below was needed to write the code. Each one is a gap in the plan, not a decision.
+
+1. **One gate column takes 6 × `Divider` pulses**, so one bar of 16 columns takes 96 ×
+   `Divider` pulses, and that bar is the period of all three modulators. Both documents say
+   "one bar of 16 per divider period" and neither gives the pulse count. At a divider of 1 a
+   column is a 16th note and the bar is one 4/4 bar. At a divider of 64 the bar is 64 bars.
+2. **The four cluster notes and the three CC numbers live in the 16 bytes of step 1.** They
+   are channel values, and `Channel` has no field for them. `Channel` is fixed at 2,056 bytes
+   by a `static_assert`, so a new field would change the save-file format. `Step` already
+   means different things on different machines, so the drone reads step 1 as its own header.
+   ❓ **The save-file format does not record this.**
+3. **`ChannelHelper::ApplyDroneDefaults()` writes the step data when the machine is created.**
+   The gate row goes all on and the three bar rows go to 0. ⚠️ **A swap to the drone machine
+   therefore discards the step pattern of the machine that ran before.** The cluster notes
+   survive, so a swap away and back keeps them. ❓ Open question 35 asks whether `validate()`
+   clears or clamps the step data. This is the first machine that must answer it, and it
+   clears.
+4. **A new drone channel takes NOTE 1 = 57, which is A3** — the same default that an active
+   sequencer step takes. Without one note the channel is silent and the operator sees nothing.
+5. **A note entry gesture writes the cluster notes.** Main doc open question 32 asks whether
+   an incoming note sets one of the four cluster notes or is ignored, and leaves it open. The
+   code sets the cluster, because the panel has no encoders, so a MIDI key is the only way to
+   set a note. The held column has no part in the result. ⚠️ The velocity is **not** stored,
+   because `Volume` is a channel value here. ⚠️ A change to the cluster does **not** retrigger
+   a sounding note. The next gate takes it.
+6. **The machine sends a CC only when the 7-bit value changes.** No document gives a send
+   rate. This rule caps one CC at 24 messages for each quarter note, and a slow sweep sends
+   far fewer. The sweep is `0.5 - 0.5 × cos(2π × speed × phase)`, so it starts at 0 and
+   returns to 0 at the end of each cycle.
+7. **A CC with no value set sweeps up to 127.** A CC with no number set sends nothing.
+8. **The grid colours.** An active gate column is **green**, the machine colour. An inactive
+   gate column is **white**, as an unused step is on the sequencer machine. The playhead is
+   **red**. A lit bar column is **green** and a dark one is off.
+9. **A pause costs up to one column.** `Clock::Pause()` calls `UI::FlushAllNotes()`, which
+   stops the cluster, and the level rule restores it at the next column boundary. At a divider
+   of 4 that is one quarter note of silence after the resume.
+
+#### ⚠️ Three things this machine does not do
+
+- **The scale lock is not implemented.** Both documents lock the four notes to the channel
+  scale. This firmware holds no scale table, on any machine. A channel with `Scale` 0, which
+  is Chromatic, needs no lock, and 0 is the default.
+- **The panel gesture that changes a machine is not implemented.** The documents give green
+  held plus a press on yellow, cycling the five machines, with the LED previewing an
+  uncommitted value until green is released. `UI` does not do this. The serial command `t`
+  stands in for it, and it moves between the two machines that exist.
+- **Three machines are still missing** — chord, arpeggio and drum.
+
+#### 🔑🔑 A known hardware fault makes the select LED lie about the machine *(2026-12-12)*
+
+⚠️⚠️ **The channel select LED cannot tell you which machine a channel runs.** The select row is
+`_ledFb[0]`, which is **slot 1**, and **slot 1 has no red** — see the hardware doc. So:
+
+| The machine | The colour the firmware asks for | What slot 1 shows |
+|---|---|---|
+| Sequencer | **Yellow**, which is red + green | **Green** |
+| Drone | **Green** | **Green** |
+
+🔑 **Both machines read green on this panel.** The one colour that separates them is the one
+colour that row cannot make. **Send `i` to read the machine of every channel.** That is the
+only reliable indicator until the red plane of slot 1 is repaired.
+
+🔑 **This cost a round of wrong diagnosis on 2026-12-12.** Two symptoms came off the bench —
+a step LED on the first step row that would not go dark, and no bar fill on fin rows 8, 9 and
+10. Both were reported against the drone machine, because the select LED was green. Both are
+**exactly what a sequencer channel does**: an inactive step is white and an active step is
+yellow, which are 3 dies against 2 dies, and steps 81 to 128 sit past `LastStep` of 16, where
+the sequencer paints nothing at all.
+
+⚠️ **This is an inference from the recorded fault and the symptom shape. It is not confirmed
+on the bench.** The drone bar path was read end to end and no defect was found in it. To
+settle it in one pass: send `i` and read the `machine=` field, then send `l` and press one
+button on fin row 8. A press that logs but lights nothing on a drone channel is a paint
+fault. `d` now prints the gate row and all three bar rows as 16-character maps, so it shows
+whether a press reached the data.
+
+#### ⚠️ The sequencer playhead is red on disk, and this document said green
+
+`SequencerMachine::COL_STEP_PLAYHEAD` reads `COL_RED`. The change from `COL_GREEN` to
+`COL_RED` sat uncommitted on disk before the 2026-12-12 session, so the human made it, and
+that session carried it into a commit. The step colour table above is corrected to match the
+code. ❓ **Confirm that red is the colour you want**, because the drone machine takes
+green for an active gate column and red for its playhead.
 
 ### Open questions
 
