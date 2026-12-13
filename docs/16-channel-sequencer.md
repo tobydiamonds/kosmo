@@ -2495,13 +2495,20 @@ in that path do read the machine, and both only REPORT:
 drum-only fault from the slot 1 red fault. ❓ **Whether blue also fails on that row is not
 established.** If blue failed, a selected drum channel would read DARK in both modes.
 
-**⚠️ One more candidate, and it is NOT measured: the Teensy runs an older binary.** The
-`UI::SetLedRGB()` flush-batching fix of 2026-12-13 is on disk and was **not uploaded**. The
-drum machine is the only machine that moves eight playheads on one step, so without that fix
-one step costs up to 48 full chain frames and a repaint up to 384, each holding
-`noInterrupts()`. The human's earlier report — the buttons stop answering after a few minutes
-in drum mode — is the same family of symptom. ❓ **Inference from the symptom shape plus a
-real defect found in that area. NOT measured.**
+**✅ ONE CANDIDATE IS EXCLUDED: THE TEENSY IS NOT RUNNING AN OLDER BINARY.** The human states
+that they upload every time, and they validated the chord triad fix on the bench the same day,
+which only a fresh upload can do.
+
+⚠️⚠️ **AN EARLIER DRAFT OF THIS ENTRY NAMED A STALE BINARY AS A CANDIDATE. THAT WAS AN
+INFERENCE WRITTEN AS A FACT, WITH NO EVIDENCE BEHIND IT, AND IT IS WITHDRAWN.** It came from
+two places, and neither was checked: I had not run an upload myself, and a 2026-12-09 note
+recorded two print-only fixes as unuploaded. 🔑 **A note that the disk is ahead of the Teensy
+goes stale the moment the human uploads, and only the human knows when that was. Do not carry
+one forward. Ask, or read a version the firmware prints.**
+
+🔑 **The consequence for this fault: the `UI::SetLedRGB()` flush-batching fix of 2026-12-13 WAS
+in the binary when the fault appeared, so the frame flood does not explain it.** The eight
+playheads of a drum step now cost six frames for the whole pass, not up to 48.
 
 **The test order when this is picked up again.** Read the state, never the LED:
 
@@ -2510,8 +2517,10 @@ real defect found in that area. NOT measured.**
    **`LONG  select n`** or **`PRESS select n`**. `LONG` proves the gesture fires and sends the
    search to the LED. `PRESS` proves the scan never reached `LONG_PRESS_MS`.
 3. Send `d` again and compare.
-4. Upload the current build first if the answer is `PRESS`, because the flush fix is not on
-   the Teensy.
+4. If the answer is `LONG`, the gesture works and the fault is in the LED. Then set the drum
+   channel to Edit with the serial port, and press each of the 16 yellow buttons one at a
+   time to read whether blue lights on the select row at all.
+
 ### Open questions
 
 1. ✅ **Long press — answered 2026-12-07.** See [Long press](#long-press) above.
