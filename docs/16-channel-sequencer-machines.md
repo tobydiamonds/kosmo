@@ -13,8 +13,8 @@ Companion to [16-channel-sequencer.md](16-channel-sequencer.md) (behaviour) and
 | Input ownership table | **Settled** as the working model |
 | Gesture recognition rules | **In progress** |
 | Sequencer machine | Step gestures **settled**; colour **YELLOW**; ALT layer undefined |
-| Chord machine | Note semantics **settled**; colour ❓ (was YELLOW, which the sequencer now holds) |
-| Drum machine | **Specified** — 8 lanes × 16; per-lane settings held on each lane head; divider channel-wide. Paging open |
+| Chord machine | ✅ **IMPLEMENTED 2026-12-13, awaiting validation.** Note semantics **settled**; colour **CYAN** |
+| Drum machine | ✅ **IMPLEMENTED 2026-12-13, awaiting validation** — `src/machines/DrumMachine.h`. 8 lanes × 16; per-lane settings held on each lane head; divider channel-wide. ⚠️⚠️ **A lane is CLAMPED to 16 steps: 1–64 for each of 8 lanes needs 512 step slots and a channel holds 128.** Paging still open |
 | Arpeggio machine | **In progress** — generated from NOTE 1 + scale; pattern and octave range on the ENV encoder; pattern list `TBD` |
 | Drone machine | ✅ **IMPLEMENTED in firmware 2026-12-12** — `src/machines/DroneMachine.h`, awaiting hardware validation. Nine readings had no document, and the [main doc](16-channel-sequencer.md#the-drone-machine-2026-12-12) lists them. **Specified** 2026-10-05 — notes, scale lock, gate pattern, sine CC modulators, row map, colour GREEN, timing. ✅ Re-enable phase resolved 2026-10-06: **picks up the running counter** |
 | Chord machine colour | ✅ **CYAN** *(2026-10-06)* |
@@ -424,7 +424,7 @@ for.
 | Colour | ✅ **CYAN** *(decided 2026-10-06)* — the manual gave YELLOW to the sequencer, so the chord machine was reassigned. ⚠️ Cyan is green + blue on one shared current setting; verify at bring-up that it reads apart from blue and white |
 | Grid | ❓ undefined — 128-step line, as the sequencer, is the obvious reading but is not stated |
 | Steps | 1–128 |
-| Track fields used | scale (**required** — derives the chord degrees), divider, length, volume, midiChannel |
+| Track fields used | scale (**required** — snaps the triad, and derives the NOTE 2 and NOTE 3 degrees), divider, length, volume, midiChannel |
 
 **Note semantics — settled, from the board.** This is the clearest case for machine-owned encoder
 mapping: four encoders under note-shaped silkscreen, and only one of them edits a MIDI note.
@@ -454,6 +454,27 @@ See [MIDI Ports and Routing](16-channel-sequencer.md#midi-ports-and-routing).
 
 ❓ Step gestures, ALT layer, and what the step LEDs show (root? chord quality? inversion?) are all
 undefined.
+
+✅✅ **IMPLEMENTED 2026-12-13 — `src/machines/ChordMachine.h`. Status: Executed, awaiting
+validation.** The undefined items below are answered **in code, by reading across from the
+sequencer machine**, and each one is a gap in the plan, not a decision:
+
+| Item this table calls undefined | What the code does |
+|---|---|
+| Grid | The sequencer's 128-step line, 8 rows of 16 |
+| What the step LEDs show | Inactive **white**, active **cyan**, playhead **red** |
+| Step gestures | The sequencer's: press toggles, green plus step sets the length, step plus step copies |
+| ALT layer | None |
+
+✅✅ **RESOLVED ON THE BENCH 2026-12-13, and the first version was WRONG.** It read the triad as
+scale degrees 0, 2 and 4, which on the chromatic default plays the root plus 2 and plus 4
+**semitones** — a cluster. The human found it and named the expected result: a major triad.
+🔑 **The triad is now a major triad SNAPPED into the scale, `+4` and `+7`, nearest note and the
+lower note on a tie** — which is the snap rule this project settled on 2026-10-06, and it needs
+no special case for Chromatic. 🔑 **This table's own wording supports it:** it gives a degree
+count for NOTE 2 and NOTE 3 only, and for the triad it says just *"Scale then determines the
+next 2 notes of the base chord"*. See
+[the chord machine](16-channel-sequencer.md#the-chord-machine-2026-12-13).
 
 ### Drum machine
 
@@ -502,6 +523,26 @@ one in the module.
   1–4 pages, and nothing on the panel is assigned to it.
 - How the base encoder layer addresses *a lane's* step rather than a channel's step.
 - What the lane-head LEDs show, given they carry two meanings.
+
+✅✅ **IMPLEMENTED 2026-12-13 — `src/machines/DrumMachine.h`. Status: Executed, awaiting
+validation.** The code follows this section, and the lane-head step numbers above **fix the
+mapping**: lane *L* column *C* is `Steps[L × 16 + C]`.
+
+⚠️⚠️⚠️ **ONE ITEM OF THIS SECTION CANNOT BE BUILT AS WRITTEN: 1–64 STEPS FOR EACH LANE NEEDS
+512 STEP SLOTS AND A CHANNEL HOLDS 128.** The 8 × 16 mapping uses all 128, so pages 2 to 4 of a
+lane have nowhere to live — which is the same wall the paging `TBD` runs into. **The machine
+clamps a lane to 16 steps.** ❓ **Not resolved, and it changes the save-file format.**
+
+The other open items of this section are answered in code, as readings and not as decisions:
+the lane-head LED paints like any other step; a long press on a lane head **prints** that
+lane's settings, because there is no encoder editor to open and a handler that does nothing
+discards the press; and a MIDI key writes the lane's **voice note**. ✅ **The eight default
+voice notes are SETTLED — the human chose 36, 38, 41, 42, 43, 45, 46, 47 on 2026-12-13**,
+because they are the eight most useful pads of an Ableton Live drum rack. 🔑 **The human
+named the octave "1" and this firmware calls it "2". The number on the wire is the same.**
+Ableton labels note 36 as C1 and this firmware uses C4 = 60, so it prints C2. Full list:
+[the drum machine](16-channel-sequencer.md#the-drum-machine-2026-12-13).
+
 ### Drone machine
 
 ✅✅ **IMPLEMENTED IN FIRMWARE 2026-12-12 — `src/machines/DroneMachine.h`.**
@@ -513,8 +554,12 @@ so the bar is 96 × `Divider`; the four cluster notes live in the 16 bytes of st
 `Channel` has no field for them and its size is fixed; and a note entry gesture writes the
 cluster, which answers [open question 32](16-channel-sequencer.md#raised-by-the-manuals-2026-10-06-revision)
 in code and not in the plan. ⚠️ **The scale lock is NOT implemented**, on this or any machine.
-⚠️ **The green-held plus yellow gesture that changes a machine is NOT implemented.** The
-serial command `t` stands in for it.
+✅ **The green-held plus yellow gesture that changes a machine IS implemented** *(2026-12-12)*
+— hold a green button, then press a yellow button. ⚠️ **Two parts of the specified gesture are
+superseded:** each press **commits** the machine, so there is no preview of an uncommitted
+value, and the cycle has **two entries** rather than five, because only the sequencer and the
+drone exist. The serial command `t` does the same thing on the selected channel. Full note:
+[main doc](16-channel-sequencer.md#the-machine-gesture-is-implemented-2026-12-12).
 
 **Specified 2026-10-05.** Four held notes, a gate pattern and three sine CC modulators — and no step
 sequence. The part-level idea follows The NDLR's Drone (three parameters and a cadence, no steps at

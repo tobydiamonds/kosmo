@@ -17,7 +17,7 @@
 | PCBs | **Ordered** — main board, row board, step-settings board. None powered up |
 | Components | Majority sourced |
 | Front panel | **Assembly in progress** |
-| Firmware | **In progress** (`firmware/v1/16-channel-midi-sequencer/`, 2026-12-08). `UI`, `PanelTypes`, `MidiController`, `Step`, `Channel`, `ChannelHelper`, `Machine` and `SequencerMachine`. ⚠️ **There is no `Shell`** — `UI` owns every button handler, the selection, the mode, the mute state and the two control-row LEDs, and it calls the machine of the selected channel directly. Steps 2 to 6 of the manual's first sequence ran on hardware on 2026-12-07, but the 2026-12-08 restructure rewrote that path, so **validation is owed again**. ⚠️ No clock, no encoders, no LED compositor, no save code, no control link. See [Firmware](#firmware) |
+| Firmware | **In progress** (`firmware/v1/16-channel-midi-sequencer/`, 2026-12-08). `UI`, `PanelTypes`, `MidiController`, `Step`, `Channel`, `ChannelHelper`, `Machine` and `SequencerMachine`. ⚠️ **There is no `Shell`** — `UI` owns every button handler, the selection, the mode, the mute state and the two control-row LEDs, and it calls the machine of the selected channel directly. Steps 2 to 6 of the manual's first sequence ran on hardware on 2026-12-07, but the 2026-12-08 restructure rewrote that path, so **validation is owed again**. ⚠️ ✅ **The CLOCK IN jack is implemented AND VALIDATED on 2026-12-13, on Teensy pin 15.** ✅ **The chord machine is implemented AND VALIDATED 2026-12-13.** ✅ **The drum machine is implemented 2026-12-13 — awaiting validation.** Still missing: no encoders, no LED compositor, no save code, no control link, and no RESET jack. See [Firmware](#firmware) |
 | Control link protocol | **Blocked on a planning decision** — see open question 2 |
 
 Built under the [plan → execute → validate](ways-of-working.md) model from the start. Nothing here is validated: every hardware claim traces to a schematic or netlist, not to a bench.
@@ -228,6 +228,11 @@ Green LED: on = channel enabled.
 
 ✅ **Green held + yellow pressed** *(decision, 2026-10-05)*. This closes the last unspecified
 gesture in the module.
+
+✅✅ **IMPLEMENTED IN FIRMWARE 2026-12-12**, with two parts superseded by the human: each press
+**commits** the machine, so the preview of an uncommitted value in the table below does not
+exist, and the cycle runs over the **two** machines that exist. See
+[the machine gesture](#the-machine-gesture-is-implemented-2026-12-12).
 
 | Step | What happens |
 |------|--------------|
@@ -893,6 +898,11 @@ serial link's accepted ground into a loop.
 - When a track's step index passes its `lastStep`, it wraps to step 0 — tracks of differing dividers and last steps therefore drift in and out of phase (polyrhythm).
 - RESET jack pulse: all tracks return to step 0, `ppqnCounter = 0`.
 - ❓ *(Confirm the clock-loss timeout behavior. The Drum Sequencer resets after 2000 ms without a pulse; this module additionally needs to send all-notes-off / note-offs for anything still sounding.)*
+  ✅ **Answered in code, not in the plan, on 2026-12-13.** `Clock::CLOCK_LOSS_MS` is **2,000 ms**,
+  copied from the Drum Sequencer, and a loss calls `Stop()` — the note-offs go out and every track
+  returns to step 1. ⚠️ **That is an implementation reading of a silent plan, so the question stays
+  open.** Confirm the window, and confirm whether a loss should stop or pause. See
+  [The CLOCK IN jack](#-the-clock-in-jack-is-implemented-and-validated-2026-12-13).
 
 **Hanging notes:** every note-on must have a guaranteed note-off. On stop, reset, part change, track disable, and clock loss, the module must send note-offs for all sounding notes (or All Notes Off, CC123) on every channel it has used.
 
@@ -1456,6 +1466,9 @@ Two of them are new on 2026-12-08:
 **every** machine, because a channel sends MIDI also when it is not the selected channel. The
 human put the clock out of scope on 2026-12-07.
 
+✅ **ANSWERED. `UI::Pulse()` owns the fan-out** *(2026-12-08)*, and `Clock` on the CLOCK IN jack
+drives it *(2026-12-13)*. The paragraph above records the open question as it stood.
+
 #### What a green release means
 
 ❓ **Open.** The machines doc says **single click** of the green button, but it gives no rule to
@@ -1586,8 +1599,13 @@ arithmetic and a `static_assert`.
 
 ### The clock stub and the playhead *(2026-12-08)*
 
-⚠️ **`src/Clock.h` is a stub. It is not the CLOCK IN jack.** It generates its own pulses at a
-fixed tempo. The real jack and its interrupt do not exist.
+⚠️⚠️ **SUPERSEDED on 2026-12-13 for the clock. The jack is implemented.** Read
+[The CLOCK IN jack](#-the-clock-in-jack-is-implemented-and-validated-2026-12-13) first. `src/Clock.h`
+still holds the software clock described below, but it is now the **second** source and the CLOCK IN
+jack on Teensy pin 15 is the default. The playhead notes below stand unchanged.
+
+**The software clock, kept as a bench aid.** It generates its own pulses at a fixed tempo, so the
+sequencer runs with no jack connected. Send `j` to select it.
 
 - `PPQN` is 24. `DEFAULT_BPM` is 120. The period is `60000000 / (bpm * 24)`, which is
   20,833 microseconds at 120 BPM.
@@ -1617,6 +1635,94 @@ covers one whole fin of 16 steps, so no code can dim one LED. Colour is the only
 White uses 3 dies, yellow uses 2 and green uses 1, so a 1-die playhead reads clearly against
 white. ⚠️⚠️ **The fin in slot 3 has an intermittent fault, and no playhead colour avoids it.**
 Read `docs/16-channel-sequencer-hardware.md` → "The green plane and the LOAD pin".
+
+### ✅✅ The CLOCK IN jack is implemented and validated *(2026-12-13)*
+
+✅✅ **VALIDATED ON HARDWARE 2026-12-13.** The human connected an external clock source and
+reported *"it works"*. ⚠️ **What that covers is the pulse path: an edge on the jack reaches the
+module and the module plays.** These are **not** exercised and stay owed: the clock-loss stop,
+the measured BPM read against the source's own display, the phantom rejection count staying at
+0, the largest backlog, and `j` in both directions.
+
+
+`src/Clock.h` now has **two sources** and it starts on the external one.
+
+| Source | What it is |
+|---|---|
+| `SOURCE_EXTERNAL` | The CLOCK IN jack. An interrupt on the **rising edge of Teensy pin 15**. The default |
+| `SOURCE_INTERNAL` | The software clock of 2026-12-08. It stays, as a bench aid with no jack connected |
+
+**The pin comes from the netlist, not from a pin table.** `docs/16-channel-sequencer-hardware.md`
+→ "Clock — a hardware pass-through" records the built path: `J21` CLOCK IN → `D20` → `R68` 1 K /
+`R69` 100 K → `U12` gate C → gate D → `U12` pin 8 → `R70` 2K2 / `R71` 3K3 divider → `/CLOCK_IN` →
+**pad 37 = pin 15**. The divider presents 3.00 V at a 5 V rail.
+
+🔑 **The pin takes `pinMode` `INPUT`, never `INPUT_PULLUP`.** The internal pull-up would fight the
+3.3 kΩ lower leg of the divider. `R69`, the 100 kΩ to ground on the 5 V node, already holds the pin
+low with nothing patched.
+
+🔑 **The interrupt does no work.** `clockIsr()` counts the edge, stores `micros()` and returns.
+`Clock::Update()` does everything else, from `loop()`. A pulse handled inside the interrupt would
+corrupt a panel frame, because `SendToMaxChain()` holds `noInterrupts()` for about 350 µs and the
+MIDI sends block.
+
+🔑 **A pending edge is not lost while interrupts are off.** The pin latches it and the handler runs
+when interrupts return. Only a **second** edge inside that window merges with the first. The
+shortest period the module accepts is 8,333 µs, at 300 BPM, against ~350 µs of blocking.
+
+**Six readings had no document behind them. Each one is a gap in the plan, not a decision.**
+
+1. ⚠️ **The external clock is the transport.** The jack carries no start, stop or continue, and the
+   panel has no transport button. The user manual says *"When you start the clock, midi notes will
+   be sent"*, so **the first edge of a run starts the transport** and sends MIDI Start `0xFA`.
+   ❓ Open question 2 still owns the real transport, and the control link may yet take this job.
+2. ⚠️ **The clock-loss timeout is 2,000 ms, copied from the Drum Sequencer.** The spec asks for this
+   to be confirmed and it is still **not** confirmed. On a loss the clock calls `Stop()`, which sends
+   the note-offs and returns every track to step 1, and the sketch prints `CLOCK LOST`.
+   ❓ Whether a loss should **stop** (step 1) or **pause** (keep the counters) is not decided. The
+   code stops, because the Drum Sequencer resets.
+3. ⚠️ **The external source has no catch-up cap.** `MAX_CATCHUP` of 4 pulses still guards the
+   internal clock, but `UpdateExternal()` emits **every** edge the jack delivered. Dropping one would
+   put every step counter behind the master clock for ever. `BacklogHighWater()` records the largest
+   backlog that one `Update()` ever took, and `i` prints it.
+4. **A phantom-edge guard of 1,000 µs sits in the handler**, as the hardware doc asks for alongside
+   the Schmitt trigger. An edge inside 1,000 µs of the last one is counted as rejected and dropped.
+   1,000 µs at 24 PPQN is 2,500 BPM, so no real source reaches it. `i` prints the rejected count.
+5. **`p` arms and disarms on the external source.** It no longer starts and stops. An armed module
+   plays whenever the jack pulses. A disarmed module counts each edge and drops it, which silences
+   the bench without unplugging the clock. On the internal source `p` keeps its old meaning.
+6. **The measured tempo is taken over one whole quarter note**, 24 pulses, so one jittery edge does
+   not move it. `MeasuredBpm()` reads 0 until 24 pulses have arrived. `Bpm()` keeps its old meaning
+   and now describes the **internal** clock only, as do `[` and `]`.
+
+**One behaviour changed on both sources.** `Start()` now sets `ppqn` to 0 unless the module is
+paused, so a fresh start takes its beat phase from pulse 1. A continue keeps the phase, which is
+what `Pause()` is for.
+
+**New and changed serial commands:**
+
+| Key | What it does |
+|---|---|
+| `j` | Changes the clock source between the CLOCK IN jack and the internal clock. It stops the transport first, so no note hangs across the change |
+| `p` | Arms or disarms on the external source. Starts or stops on the internal source |
+| `i` | Now prints the source, the armed state, whether a signal is present on the jack, the measured BPM, the edges received, the edges rejected as phantom, the largest backlog and the milliseconds since the last edge |
+
+🔑 **`i` names the fault when no edge has ever arrived.** It prints a four-item check: the source
+runs at +5 V and 24 PPQN, the cable is in CLOCK IN and not CLOCK OUT, `U12` the 74HCT14 is fitted,
+and `j` runs the internal clock to prove the firmware. ⚠️ **Item 3 earns its place from this rig's
+own record** — MIDI IN was silent for a whole session because `U11`, the 6N138, was not in its
+socket. **Confirm every socketed chip is in its socket before you trace a net.**
+
+⚠️ **The RESET jack is NOT implemented.** `J19` reaches **Teensy pin 14** with `R24`, a 10 kΩ
+pull-up to `/TEENSY_3V3`, so it is active LOW. The hardware doc records `D19` as **fitted
+backwards, which makes the pin unable to pull low**, and the fix list deletes `D19`. ❓ Nobody has
+recorded whether that rework was done on the arrived board. The spec asks RESET to return every
+track to step 0 with `ppqnCounter` at 0, which `UI::ResetSequences()` already does, so the work is
+one pin and a debounce once the diode question is answered.
+
+⚠️ **Not exercised, and these are what a bench pass must cover:** an edge on the jack at all, the
+auto-start, the clock-loss stop, the measured BPM against the source's own display, the phantom
+rejection count staying at 0, and `j` in both directions.
 
 ### The channel select LED shows note activity *(2026-12-08)*
 
@@ -1714,6 +1820,408 @@ entry while the transport runs.
 ❓ The gesture captures **no LENGTH** and does **not** filter on `Channel.MidiInChannel`.
 Neither point is decided.
 
+### The chord machine *(2026-12-13)*
+
+**Status: Executed — awaiting validation.** ⚠️ **Nothing here has run on hardware.**
+`src/machines/ChordMachine.h` is the **third machine of the five**. The machine colour is
+**cyan**. `src/Scale.h` is new and it carries the four scale masks that this machine needs.
+
+The manual: *"Variant of the sequencer with focus on playing chords. Each step is a 3 note
+triade with optional 2 additional notes and a single bass note. A total of 6 notes can be
+played per step. Default channel divider is 4 (every step is a 1/4 note)."*
+
+#### 🔑🔑 The four NOTE bytes do not hold four MIDI notes
+
+This is the clearest case of machine-owned meaning in the whole module, and it is the one
+place where reading a byte the wrong way produces a plausible, wrong result.
+
+| Byte | Meaning on the chord machine | Range |
+|---|---|---|
+| NOTE 1 | **The root**, as a MIDI note. The triad adds a major third and a fifth, each snapped into the scale | 0–127 |
+| NOTE 2 | **The 4th note of the chord**, as a scale **degree** above the root | 1–48 |
+| NOTE 3 | **The 5th note of the chord**, as a scale **degree** above the root | 1–48 |
+| NOTE 4 | **The bass note**, as a count of **octaves below the root** | 1–3 |
+
+The chord is built in this order: the root, the two triad notes, NOTE 2, NOTE 3, then the
+bass note. **A duplicate note is dropped**, because two note-ons of one note share one sound
+and the first note-off would cut it short. A value outside the range above is ignored, and a
+step with no root sends no notes at all — it still sends its program change and its CCs.
+
+⚠️⚠️ **A SWAP FROM THE SEQUENCER REINTERPRETS NOTE 2, NOTE 3 and NOTE 4.** A sequencer step
+holding MIDI note 60 in NOTE 2 becomes degree 60 here, which this machine drops as out of
+range. A sequencer NOTE 2 of 40 is a **valid degree** and plays an absurdly high note. The
+machine **keeps** the bytes, because clearing them would destroy the chord on a swap back.
+❓ **Whether a swap should clear those three bytes is NOT decided.** `ApplyChordDefaults()`
+therefore does **not** touch the step data, which is the opposite of
+`ApplyDroneDefaults()`.
+
+#### 🔑🔑 The triad is a major triad snapped into the scale *(corrected on the bench, 2026-12-13)*
+
+⚠️⚠️ **THE FIRST VERSION OF THIS MACHINE WAS WRONG, AND THE HUMAN FOUND IT ON THE BENCH THE
+SAME DAY.** It read the triad as **scale degrees 0, 2 and 4**. On the chromatic default that
+plays the root plus 2 and plus 4 **semitones**, so a root of 62 gave notes **62, 64 and 66**.
+The human named the expected result: **a D major, notes 62, 66 and 69.**
+
+✅ **The rule now: the triad is the root, plus a major third and a fifth — `+4` and `+7`
+semitones — each SNAPPED to the nearest note of the scale, and to the LOWER note on a tie.**
+
+🔑 **The manual supports this and not the degree reading.** It gives a degree count only for
+NOTE 2 and NOTE 3 — *"the 4th note (1-48) relative to the root and scale"*. For the triad it
+says only *"Scale determines the next 2 notes of the base chord"*, with **no degree count at
+all**. The degree reading was my invention.
+
+🔑 **The snap rule was already settled** *(2026-10-06)*: nearest note in the scale, and the
+lower note on a tie. `Music::Snap()` in `src/Scale.h` implements it, and testing the low side
+first at each distance **is** the tie rule. ⚠️ No machine applies the scale as a note **lock**
+on its output yet, so open question 10 still stands for that.
+
+🔑 **Chromatic needs no special case.** Every note is in the chromatic scale, so `+4` and `+7`
+pass through unchanged and the default gives a major triad.
+
+| Index | Scale | Semitones | Mask | The triad above the root | Quality |
+|---|---|---|---|---|---|
+| 0 | Chromatic *(default)* | all 12 | `0xFFF` | +0, **+4, +7** | **major** |
+| 1 | Pentatonic Major | 0 2 4 7 9 | `0x295` | +0, **+4, +7** | **major** |
+| 2 | Pentatonic Minor | 0 3 5 7 10 | `0x4A9` | +0, **+3, +7** | **minor** |
+| 3 | Blues | 0 3 5 6 7 10 | `0x4E9` | +0, **+3, +7** | **minor** |
+
+On pentatonic minor and on blues the third snaps **down** from +4 to +3, because 3 and 5 sit
+at equal distance and the tie goes to the lower note. That is the documented rule producing a
+minor triad, not a special case.
+
+⚠️ **NOTE 2 and NOTE 3 are still scale DEGREES**, 1–48 above the root, which is what the manual
+states for them. Only the triad changed.
+
+#### 🔑 `src/Scale.h` is new
+
+A scale is a **12-bit pitch-class mask**, bit *n* = semitone *n* **above the root**. 🔑 **The
+mask is relative to the root, not to a key** — there is no track-level key field in the data
+model, and this machine takes its root from NOTE 1 of the step. So the root is in the scale by
+definition, and every other note is measured from it.
+
+⚠️⚠️ **THE SCALE INDEX ORDER IS A READING, NOT A DECISION.** The documents fix only index 0 as
+Chromatic. `src/Scale.h` follows the order of the four-scale table, but the fourteen-scale
+roadmap table lists them in a **different** order. **A channel `Scale` value is a saved byte**,
+so these indexes must be pinned again before the set grows.
+
+✅ **`a` reads and changes the scale** *(the human's request, 2026-12-13)*. It moves the
+selected channel to the next of the four and prints the new scale, the notes per octave, the
+triad it builds, the quality of that triad, a worked example on root 62, and the whole table
+with the current scale marked. It works on any machine, because `Scale` is a channel field —
+and it says so when the channel does not run the chord machine, since nothing else reads the
+scale yet.
+
+#### ⚠️ Five more readings that no document gives
+
+1. **The grid is the sequencer's 128-step line**, 8 rows of 16, every step visible, no pages.
+   The machines doc records this grid as undefined and names that as the obvious reading.
+2. **The step colours are read across from the sequencer** — inactive **white**, active
+   **cyan**, playhead **red**, and nothing past `LastStep`. The machines doc records what the
+   step LEDs show as undefined. ⚠️ Cyan is two dies and white is three, the **same one-die
+   difference** that makes the sequencer's yellow hard to find against white. A bring-up item
+   already asks whether cyan reads apart from blue and from white.
+3. **The step gestures are read across from the sequencer** — a plain press toggles the step
+   and gives it the default root, green plus a step sets the loop length, and step plus step
+   copies all 16 bytes. The machines doc records the step gestures and the ALT layer as
+   undefined.
+4. 🔑 **A MIDI key sets the ROOT, and only the root.** Every key of one hold **replaces** it, so
+   the last key wins. ⚠️ **That differs from the sequencer**, where a second key adds a note.
+   It has to: NOTE 2, NOTE 3 and NOTE 4 are not MIDI notes here, so a four-key chord would
+   otherwise write degrees 60, 64 and 67, which are nonsense. ❓ No document gives a note entry
+   gesture for this machine.
+5. **A new active step takes root 57, A3** — the sequencer's own default.
+
+#### 🔑 The channel LENGTH is the gate, and its unit is a guess
+
+The manual gives this machine a channel-level LENGTH: *"Set the gate length of all steps in
+the chords. This is a shortcut to set all step lengths in one operation. Changes will be
+stored on channel level and override the length of any steps."* So `Channel.Length` overrides
+`Step.Length` on this machine, and the step field is not read at all.
+
+⚠️⚠️ **`Channel.Length` HAS NO DOCUMENTED UNIT.** The code reads it as **tenths of one step
+interval**, the same unit `Step.Length` uses. But `ChannelHelper::Reset()` writes **16** to
+that field, which reads as a copy of `LastStep` rather than as a gate — and 16 tenths is 1.6
+step intervals, so **every chord would swallow the chord after it** under the manual's own
+rule that a gate running into the next active step suppresses its note-ons.
+`ApplyChordDefaults()` therefore writes **8 tenths** while the field still holds that 16.
+❓ **Confirm the unit, and confirm the default.**
+
+#### What `ApplyChordDefaults()` writes
+
+It writes each field **only while that field still holds the value `Reset()` wrote**, so a
+value the operator set survives a second create. That is the same rule the drone uses for its
+CC numbers.
+
+| Field | Written | Why |
+|---|---|---|
+| `Divider` | 4, while it is 1 | ✅ The manual: *"Default channel divider is 4"* |
+| `Length` | 8, while it is 16 | ⚠️ Undocumented. See above |
+| The step data | **nothing** | The chord machine shares the sequencer's grid |
+
+#### Serial commands
+
+| Key | What it does |
+|---|---|
+| `t` | Now cycles **sequencer → chord → drone**, and the panel gesture cycles with it |
+| `6` | A chord bench fixture: it puts the chord machine on the selected channel, sets Pentatonic Major, divider 4 and a 0.8 gate, writes four chords at steps 1, 5, 9 and 13 with a bass note each, and enables the output |
+| `d` | Prints the scale, the gate length and **the derived MIDI notes of every active step**, so the bench reads the same notes the wire carries |
+| `a` | Reads and changes the scale of the selected channel, and prints the triad it builds |
+| `9` `8` | Now refuse a chord channel, as they already refuse a drone channel |
+
+#### ⚠️ What this machine does not do
+
+- **No transposition.** The manual gives the chord machine play-mode transposition of the
+  root from MIDI IN. No machine implements transposition.
+- **No envelope, no trigger condition, no program-change editing** — the same gaps the
+  sequencer machine has.
+- **No panel control of the scale, of NOTE 2 to NOTE 4, or of the channel LENGTH.** There is
+  no encoder code in this firmware on any machine, so those values reach a channel only
+  through the `6` fixture or a MIDI key.
+
+⚠️ **Not exercised:** every item above, plus the cyan step colour against white, a swap from a
+sequencer pattern, and a chord of six notes against the twelve sounding slots.
+
+### The drum machine *(2026-12-13)*
+
+**Status: Executed — awaiting validation.** ⚠️ **Nothing here has run on hardware.**
+`src/machines/DrumMachine.h` is the **fourth machine of the five**. The machine colour is
+**blue**. It is the first machine that reads the grid as a **2-D lane map** rather than a step
+line, which is what makes `gridRows` / `gridCols` load-bearing.
+
+The manual: *"The drum machine arranges the channel in 8 individual tracks where Note 1
+defines how the track maps to the external midi device. Step 1, 17, 33, 49, 65, 81, 97 and 113
+acts as track edit buttons as well as the first step in each track."*
+
+#### 🔑 The lane head numbers fix the mapping
+
+Steps 1, 17, 33 … 113 are the first column of each row, so **lane *L* column *C* is
+`Steps[L × 16 + C]`**, and the 128 steps of a channel map exactly onto 8 lanes of 16. The
+mapping is read from the manual, not chosen.
+
+#### 🔑 A lane's settings are its first step's fields
+
+Confirmed 2026-10-05: the drum machine needs no new storage.
+
+| Lane-head field | What it means on this machine |
+|---|---|
+| `Note1` | The MIDI note that addresses that drum voice |
+| `Length` | ⚠️ **The lane's step COUNT**, not a gate length |
+| `Volume` | The note-on velocity of every hit on that lane |
+| `CC1`–`CC3`, `Program` | The lane's CC messages and program change |
+| `Trigger` | The lane's trigger condition. ⚠️ **Not implemented on any machine** |
+
+⚠️⚠️ **`Length` on a lane head means something different from every other machine.** Every
+other machine reads `Step.Length` as a gate, in tenths of a step interval. Here the machines
+doc maps the manual's *"Set track length - min 1 max 64 steps"* onto that same field, so on a
+lane head it is a count of steps. The code follows the machines doc.
+
+#### ⚠️⚠️⚠️ A lane cannot be longer than 16 steps — a storage conflict in the plan
+
+**This is not a shortcut. The plan asks for something that does not fit.**
+
+- The documents ask for **1 to 64 steps for each lane**, which is 8 × 64 = **512 step slots**.
+- A channel holds **128** steps, and the 8 × 16 mapping that the lane-head numbers fix uses
+  **all 128 of them**.
+- So pages 2, 3 and 4 of a lane have **nowhere to live**, and the manual's own paging question
+  — *"We need some way to page through the pages (1-4) if any track has a length longer than
+  16. TBD"* — has no answer either.
+
+The machine therefore **clamps a lane to 16 steps**. ❓ **The human must settle this, and it
+changes the save-file format.** Three directions, none chosen: give a drum channel more step
+storage; pack a drum step as one bit, since a drum step needs only on or off and 8 × 64 bits
+is 64 bytes; or ratify 16 as the real maximum and correct both documents.
+
+#### 🔑 Each lane keeps its own column
+
+`Divider` stays channel-wide, confirmed 2026-10-05, because it is not one of the per-lane
+settings. All 8 lanes advance on the same step, so there is no polyrhythm inside one drum
+channel — but lanes of different **lengths** drift against each other, which is polymeter.
+
+🔑 **A single shared counter would be wrong.** A counter that wraps at 16 repeats a column on
+every lane whose length does not divide 16: a lane of 5 would play column 1 twice when the
+shared counter wrapped. Each lane therefore counts for itself and wraps on its own length.
+
+#### ⚠️ Seven readings that no document gives
+
+✅ **Item 1 is no longer a reading. The human settled the eight voice notes on 2026-12-13.**
+The other six still stand as readings.
+
+1. ✅✅ **The eight default voice notes are SETTLED — the human chose them on 2026-12-13.**
+   They are **36, 38, 41, 42, 43, 45, 46, 47**, one unbroken run, and the human gave the
+   reason: they are **the eight most useful pads of an Ableton Live drum rack**. In the
+   General MIDI percussion map the same eight read 36 kick, 38 snare, 41 low floor tom, 42
+   closed hat, 43 high floor tom, 45 low tom, 46 open hat and 47 low-mid tom. The manual
+   says only that NOTE 1 maps the track to the device, and without a note a lane is silent,
+   so a new drum channel needs some map.
+   🔑🔑 **THE HUMAN NAMED THE OCTAVE "1" AND THIS FIRMWARE CALLS IT "2". THE NUMBER ON THE
+   WIRE IS THE SAME NUMBER.** The human's words were "row1=C1, row2=D1, row3=F1, row4=F#1,
+   row5=G1, row6=A1, row7=A#1, row8=B1". Ableton Live labels MIDI note 36 as C1. This
+   firmware uses **C4 = 60**, which the sequencer machine's own A3 = 57 default fixes, so it
+   prints MIDI note 36 as **C2**. ⚠️ **Do not "correct" either label. Read the NUMBER.**
+   🔑 **Because of that, a lane print now gives three things: the number, this firmware's
+   note name and the General MIDI voice name.** `Music::PercussionName()` in `src/Scale.h`
+   holds the names for notes 35 to 51. A voice name cannot be read two ways, so `36 (C2,
+   kick)` settles the question that `C1` against `C2` opens.
+   ⚠️ **A SUPERSEDED SET:** the first version used 36, 38, 42, 46, 39, 45, 48, 49. That set
+   put the two hats on rows 3 and 4 and a clap on row 5.
+   ⚠️ **The `5` bench fixture moved its closed hat from lane 3 to lane 4**, because lane 3
+   now holds 41, a tom. The fixture also **reads the three notes back from the lane heads**
+   instead of printing a literal, which is the rule a 2026-12-09 fault earned.
+   ❓ **Still not decided: whether a drum channel should also move its MIDI OUT to channel
+   10, the General MIDI drum channel. The code does NOT move it.**
+2. **The hit gate is a fixed 20 ms.** A drum voice needs a trigger rather than a held note, and
+   the lane-head `Length` field is spent on the step count, so no gate field is left to read.
+3. **The grid colours** — a hit is **blue**, a step inside the lane length that holds no hit is
+   **white**, a step past the lane length is **dark**, and each lane's playhead is **red**.
+   ❓ The machines doc leaves what a lane-head LED shows explicitly open, because a lane head
+   carries two meanings. This machine paints it like any other step, showing its own hit state.
+4. **Green plus a step sets the LANE length** of the lane that holds that step, read across
+   from the sequencer's loop-length gesture. ⚠️ `Channel.LastStep` is **not used** on this
+   machine.
+5. 🔑 **A long press on a lane head prints that lane's settings on the serial port.** The
+   documented gesture opens the lane's settings, and this firmware has no encoders, so there is
+   no editor to open. ⚠️ **It must do something:** `UI` gives no release event to a button that
+   reached the long-press time, so a handler that does nothing **discards** the press — the
+   trap that made the drone's gate row look dead. **A long press on any other step does the
+   same as a press**, for the same reason.
+6. 🔑 **A MIDI key sets the VOICE NOTE of the lane that holds the held step**, and the velocity
+   sets that lane's volume. NOTE 1 on a lane head is a device mapping, not a pitch — which is
+   why the main doc has a drum channel ignore play-mode transposition. The held step also
+   becomes a hit, so one gesture both maps the voice and writes a trigger. ❓ No document gives
+   a note entry gesture for this machine.
+7. **A lane's CC messages and program change go out when that lane reaches its own column 1**,
+   once for each cycle of the lane, whether or not column 1 holds a hit. ❓ No document gives a
+   send point for a lane CC. The sequencer sends per-step CCs on every step, but a lane CC is
+   one value for the whole lane, so repeating it on each hit would fill the DIN port with the
+   same byte.
+
+⚠️ **A copy onto a lane head overwrites that lane's note, length, volume and CCs**, because
+those are the lane-head step's own fields. The copy gesture is unchanged from the sequencer.
+
+⚠️ **A swap to the drum machine keeps the step pattern** and reinterprets it, like the chord
+machine and unlike the drone. A sequencer NOTE 1 that happens to sit on a lane head becomes
+that lane's voice note. ❓ Whether a swap should clear the lane heads is not decided.
+
+#### Serial commands
+
+| Key | What it does |
+|---|---|
+| `t` | Now cycles **sequencer → chord → drone → drum**, and the panel gesture cycles with it |
+| `5` | A drum bench fixture: divider 1, a kick on columns 1, 5, 9 and 13, a snare on 5 and 13, and a closed hat on every other column |
+| `d` | Prints the channel fields and all eight lanes, each with its note, length, velocity, CCs and a 16-character pattern map |
+| `9` `8` | Now refuse a drum channel |
+
+#### ⚠️ What this machine does not do
+
+- **No paging**, so no lane longer than 16 steps. See the storage conflict above.
+- **No per-lane editor.** The long press prints instead of opening one.
+- **No trigger conditions**, the same gap every machine has.
+- **No scale and no transposition**, which is correct — the manual says *"Drum machine: not
+  effect"* for incoming MIDI notes in play mode.
+
+⚠️ **Not exercised:** every item above, plus eight lanes firing on one step against the twelve
+sounding slots, and two lanes that address the same voice note.
+
+### 🔑 Three bench findings on the drum machine, and one fixed defect *(2026-12-13)*
+
+The human ran the drum machine on the bench and reported three things. One was a real
+firmware defect, one is answered, and one needs a measurement that only the bench can take.
+
+#### ✅ 1. The bass drum default is already C2
+
+**No change needed.** 🔑 **This firmware's octave convention is C4 = 60**, which is scientific
+pitch notation, and the sequencer's own default proves it: `STEP_DEFAULT_NOTE_1` is 57 and its
+comment calls that A3, which holds only when 60 is C4. Under that convention **MIDI 36 is C2**,
+and 36 is also General MIDI "Bass Drum 1". The eight defaults are the standard General MIDI
+percussion map.
+
+| Lane | Note | Name | General MIDI voice |
+|---|---|---|---|
+| 1 | 36 | **C2** | Bass Drum 1 |
+| 2 | 38 | D2 | Acoustic Snare |
+| 3 | 42 | F#2 | Closed Hi-Hat |
+| 4 | 46 | A#2 | Open Hi-Hat |
+| 5 | 39 | D#2 | Hand Clap |
+| 6 | 45 | A2 | Low Tom |
+| 7 | 48 | C3 | Hi-Mid Tom |
+| 8 | 49 | C#3 | Crash Cymbal 1 |
+
+⚠️ **Some instruments label MIDI 36 as C1 and some as C3.** The number on the wire is the same.
+✅ **`Music::NoteName()` is new**, and `d` now prints each lane's note as `36 (C2)`, so the
+panel and the bench read the same name. **Read the number, not the label, when the two
+disagree.**
+
+#### ✅ 2. The buttons stopped responding — one real defect fixed, one hardware candidate open
+
+✅ **A real firmware defect, now fixed: `UI::SetLedRGB()` sent a whole frame for every LED
+plane that changed.** One `MaxFlushDigit()` is a 20-byte frame to all ten fins, pushed by
+`shiftOut` with **`noInterrupts()` held**, and `SetLedRGB()` called it up to three times for
+each LED.
+
+🔑 **The drum machine is the first machine that moves eight playheads on one step.** That is 16
+LED changes against the sequencer's 2, so one step cost up to **48 frames**, and a full repaint
+of 128 LEDs cost up to **384**.
+
+✅ **The fix: `SetLedRGB()` now marks a dirty digit, and `Update()` flushes once per pass.**
+There are only six digit registers, so **six frames carry every change of one pass**, however
+many LEDs moved — a worst case 64× better. ⚠️ Any code that paints outside `Update()` must now
+call `FlushDirtyDigits()` itself.
+
+⚠️ **That defect explains sluggish and missed presses. It does not explain a stop that builds
+over minutes.** `UI`'s own bitmaps were audited and they are clean: `OnButtonRelease()` clears
+both `_longPressed` and `_consumed` before it returns, so a long press cannot leave a button
+permanently dead.
+
+🔑🔑 **The standing candidate is CURRENT, and this rig has it on record.** The drum machine is
+also the first machine that lights **the whole panel**: every lane defaults to 16 steps, so all
+8 lane rows show **white** — 3 dies on each of 128 LEDs. A sequencer channel lights only its 16
+steps. `docs/16-channel-sequencer-hardware.md` records all-white on ten fins at **~1.8 A**, a
+degradation that appears **after minutes**, and rail sag that drops a MAX7219 below POR.
+❓ **This is an inference from the recorded fault and the symptom shape. It is NOT measured.**
+
+**Three bench steps, cheapest first:**
+
+1. 🔑 **With the symptom present, press and HOLD one button and send `s`.** A held button shows
+   in the static `raw=0x....` dump with no capture window. **If `s` shows the button while the
+   panel ignores it, the fault is above the button chain. If `s` shows nothing, the chain
+   itself has stopped.** ⚠️ Press a known-good control button in the **same** reading, because
+   an empty reading and a dead button are indistinguishable.
+2. **Press `-` a few times to drop the LED intensity.** If the buttons come back, it is current.
+3. **Read the supply CURRENT**, with a drum channel selected and then with a sequencer channel
+   selected. The hardware doc's own rule for this rig: read the current, not the voltage.
+
+❓ **One firmware lever is available and it is the human's call:** paint an unused drum step
+**dark** instead of white. That would cut the lit LED count by about 8×. ⚠️ The human ratified
+white for an inactive step on the sequencer machine, so this is not a change to make quietly.
+
+#### ❓ 3. The measured tempo is half the source tempo — not resolved
+
+The source shows **172 BPM** and the module measures **86**. ⚠️ **The measurement code was
+audited and it is correct:** `MeasureTempo()` times a window of exactly 24 pulses and computes
+`60e6 / elapsed`, which is 172 for a 14,535 µs pulse period. A reading of 86 means the gap
+between counted pulses is **29,070 µs — exactly twice the period 24 PPQN at 172 BPM needs.**
+
+🔑 **So the module counts half as many edges per quarter note as it expects.** Two readings, and
+the bench can split them:
+
+| Reading | What it means |
+|---|---|
+| **The source sends 12 PPQN** | The wire carries 12 pulses for each quarter note. The manual specifies **24**, so the source is out of spec for this input |
+| **Half the edges never arrive** | The source sends 24 and the conditioning chain, the cable or the jack drops every other one |
+
+⚠️⚠️ **Either way the module plays at half speed, not only the display.** The step counters run
+on the same pulses, so a 16th note lasts an 8th note. **This is not a display bug.**
+
+✅ **`i` now prints a PPQN table** — the measured pulse interval, and the BPM that 12, 24 and 48
+PPQN would each imply at that interval. **Find the number your source shows and the table names
+the PPQN on the wire.** `i` also prints `rejected as phantom`: 🔑 **if that count is near the
+edge count, the 1,000 µs guard is eating edges; if it is 0 and the interval is still 29,070 µs,
+the wire really carries 12 pulses for each quarter note.**
+
+⚠️ **The module has NO input divider or multiplier.** Adding one is a decision, not a fix —
+the manual specifies a 24 PPQN input. ❓ **The human must say whether this module should accept
+other rates.**
+
 ### The drone machine *(2026-12-12)*
 
 ✅ **`src/machines/DroneMachine.h` is implemented.** It is the second machine of the five.
@@ -1756,7 +2264,23 @@ re-enable returns the gate in phase with every other channel.
 
 **What the machine uses from the channel:** `Divider`, `Volume`, `Mute` and `MidiOutChannel`.
 It does **not** use `LastStep`, because a drone has no sequence length. Green plus a step
-therefore does nothing, and a long press does nothing, which is what both documents ask for.
+therefore does nothing.
+
+🔑🔑 **A long press of a step does the same as a press on this machine** *(2026-12-12)*, and
+that is a bug fix, not a nicety. Both documents say a long press does nothing here, because
+the machine has no ALT layer. ⚠️ **But `UI` gives no release event to a button that reached
+`LONG_PRESS_MS`.** A handler that did nothing therefore **threw away every press that the
+operator held for two seconds** — which is what an operator does while watching an LED to see
+whether it changed. The gate row and the three bar rows both looked dead at the bench, and
+note entry still worked, because that gesture acts while the button is **held** rather than on
+its release. ✅ The human found this on 2026-12-12. ⚠️ **The sequencer machine must not copy
+this rule.** Its long press owns the ALT layer and the copy gesture.
+
+🔑 **One guard goes with it, in `UI::ScanLongPress()`: a button that a gesture already used
+gives no long press.** Note entry is the case that needs it. The operator holds step 1 and
+plays a chord, which takes longer than 2000 ms, and without the guard that hold would fire
+the long press as well and toggle the gate column under the finger. ⚠️ The guard does not
+help a hold that reaches 2000 ms **before** the first key, which still toggles column 1 once.
 
 **Serial commands.** `t` changes the machine of the selected channel. `7` is a bench fixture:
 it puts the drone on the selected channel, it writes an Am7 cluster, it sets CC1 to one cycle
@@ -1787,17 +2311,65 @@ Each item below was needed to write the code. Each one is a gap in the plan, not
 5. **A note entry gesture writes the cluster notes.** Main doc open question 32 asks whether
    an incoming note sets one of the four cluster notes or is ignored, and leaves it open. The
    code sets the cluster, because the panel has no encoders, so a MIDI key is the only way to
-   set a note. The held column has no part in the result. ⚠️ The velocity is **not** stored,
-   because `Volume` is a channel value here. ⚠️ A change to the cluster does **not** retrigger
-   a sounding note. The next gate takes it.
+   set a note. ✅ **The human asked for this gesture on 2026-12-12**, and the rules below are
+   its answer to open question 32.
+
+   **Hold STEP 1 and play up to four keys.** The channel must be in Edit mode.
+
+   | Rule | What the code does |
+   |---|---|
+   | The button | ⚠️ **STEP 1 only.** The four notes are one channel value, so one button owns them. A hold of any other step refuses the note and keeps its own meaning. ❓ Whether the whole gate row should open note entry is **not decided** |
+   | The first key of a hold | 🔑 **It clears the cluster** and takes NOTE 1 |
+   | Each later key of the same hold | It fills NOTE 2, NOTE 3, then NOTE 4. A fifth key drops the first and the list shifts down |
+   | A sounding cluster | ⚠️ **It is cut.** The level rule starts the new notes at the next column boundary, so the change is audible within one column. **That is not in any document** |
+   | The velocity | ⚠️ **Not stored.** `Volume` is a channel value here |
+
+   🔑 **The clear is what makes the gesture *set* the notes rather than add to them.** Without
+   it the A3 that a new drone channel carries can never be removed, and a four-note cluster
+   can never become a three-note cluster.
+
+   🔑 **`Machine::OnNoteEntry()` now returns a `bool` and takes a `firstOfHold` flag.** A
+   machine sees no press event, so it cannot tell a new hold from the next key of one hold.
+   `UI` reads that from its own used-button bitmap, because it marks the button used after a
+   successful write. The return value fixes a real wart: `UI` used to mark the button used
+   even when the machine ignored the note, which swallowed that button's release.
 6. **The machine sends a CC only when the 7-bit value changes.** No document gives a send
    rate. This rule caps one CC at 24 messages for each quarter note, and a slow sweep sends
    far fewer. The sweep is `0.5 - 0.5 × cos(2π × speed × phase)`, so it starts at 0 and
    returns to 0 at the end of each cycle.
 7. **A CC with no value set sweeps up to 127.** A CC with no number set sends nothing.
+   ✅ **Superseded in part on 2026-12-12: a new drone channel now carries three CC numbers
+   and three values**, which `ChannelHelper` holds. The 127 fallback only applies to a byte
+   that is still empty.
+
+   | Modulator | CC number | Value |
+   |---|---|---|
+   | CC1 | **1**, modulation | **0** |
+   | CC2 | **74**, filter frequency | **0** |
+   | CC3 | **10**, pan | **64**, the centre |
+
+   ⚠️⚠️ **These values and the documented sweep disagree, and the disagreement is open.**
+   Both documents define the modulator as a sine that sweeps the CC "from 0 up to the value
+   set on that CC's encoder", so the value is the **top** of the sweep. Under that rule:
+
+   - A top of **0 produces no movement**, so CC1 and CC2 send one value of 0 and then nothing,
+     whatever the bar on their row says. ⚠️ **The two modulators the human named first are
+     therefore silent on a new channel.** The `7` fixture overrides the CC1 top to 127, so a
+     bench pass still hears movement.
+   - A top of **64 on pan sweeps from hard left to the centre**. It does not rest at the
+     centre.
+
+   Read as **resting** values, which is what 0, 0 and 64 are on a synth, the three numbers
+   make sense at once. That reading needs the bar to be a **depth** around the value, and
+   neither document says that. ❓ **The human must settle which model the value follows.** The
+   code follows the documents, so the value is the top of the sweep.
 8. **The grid colours.** An active gate column is **green**, the machine colour. An inactive
-   gate column is **white**, as an unused step is on the sequencer machine. The playhead is
-   **red**. A lit bar column is **green** and a dark one is off.
+   gate column is **white**, as an inactive step is on the sequencer machine. The playhead is
+   **red**. A lit bar column is **green** and an unlit one is **off**, not white, because a
+   white column on a bar row would light the whole row and the bar could not be read.
+   ⚠️ **The inactive gate column changed twice on 2026-12-12, and it ended where it started.**
+   The human called for dark after a bench symptom, and the channel select LED had
+   mis-attributed that symptom to this machine. The human then called for white. White stands.
 9. **A pause costs up to one column.** `Clock::Pause()` calls `UI::FlushAllNotes()`, which
    stops the cluster, and the level rule restores it at the next column boundary. At a divider
    of 4 that is one quarter note of silence after the resume.
@@ -1807,11 +2379,51 @@ Each item below was needed to write the code. Each one is a gap in the plan, not
 - **The scale lock is not implemented.** Both documents lock the four notes to the channel
   scale. This firmware holds no scale table, on any machine. A channel with `Scale` 0, which
   is Chromatic, needs no lock, and 0 is the default.
-- **The panel gesture that changes a machine is not implemented.** The documents give green
-  held plus a press on yellow, cycling the five machines, with the LED previewing an
-  uncommitted value until green is released. `UI` does not do this. The serial command `t`
-  stands in for it, and it moves between the two machines that exist.
-- **Three machines are still missing** — chord, arpeggio and drum.
+- ✅ **The panel gesture that changes a machine IS implemented** *(2026-12-12)*. Hold a green
+  button, then press a yellow button. See
+  [the machine gesture](#the-machine-gesture-is-implemented-2026-12-12). The serial command
+  `t` still works and does the same thing on the selected channel.
+- ✅ **The chord machine** *(2026-12-13)* and **the drum machine** *(2026-12-13)* are implemented — see [The chord machine](#the-chord-machine-2026-12-13) and [The drum machine](#the-drum-machine-2026-12-13). **One machine is still missing — the arpeggio.**
+
+#### ✅ The machine gesture is implemented *(2026-12-12)*
+
+**Hold a green channel state button, then press a yellow channel select button.** Each press
+puts the next machine type on the channel of that yellow button, and it selects that channel,
+so the step grid shows the new machine at once.
+
+`UI` finds the gesture in `Dispatch()`. It cannot create a machine, because the sketch owns
+the machine objects, so it calls the new `MachineCycler` interface in `src/PanelTypes.h`. The
+sketch implements it as `MachineSwitcher`, which calls `setMachine()`. ✅ The held green button
+changes no mute state, because `UI` already marks every held button of a gesture as used.
+
+| Point | What the code does |
+|---|---|
+| The cycle order | ⚠️ **Sequencer, chord, drone, drum, and back.** FOUR entries, not five, as of 2026-12-13. `nextMachineType()` in the sketch is the whole order, and the arpeggio is missing |
+| When it commits | ⚠️ **On each press.** ✅ The human asked for this on 2026-12-12 |
+| A long press of yellow | It cycles **one time** and it does **not** change the mode |
+| The channel | ❓ The channel of the **yellow** button |
+| The mode | It survives the change. An edit session continues on the new machine |
+| The step data | ⚠️ A change **to** the drone rewrites the step rows. See reading 3 above |
+
+⚠️⚠️ **This supersedes two parts of the specified gesture.** The specification says that the
+LED previews an *uncommitted* machine while green is held, and that **the release of green
+creates the machine**. The human asked for a commit on each press, so there is no pending
+value and no preview state. The compositor note about showing a candidate machine no longer
+applies to this build.
+
+⚠️ **A long press of yellow with green held does not change the mode.** Without that rule, a
+press held past `LONG_PRESS_MS` of 2000 ms would change the mode instead of the machine, and
+the operator would get the wrong result from a slow press. The long press cycles one time, and
+so does a short press, so the count is the same either way.
+
+❓ **No document says which channel acts when the two buttons sit in different columns.** The
+code takes the channel of the yellow button, because a yellow press names a channel everywhere
+else on this panel. ⚠️ Note that the green-hold length gesture on `SequencerMachine` reads the
+**selected** channel instead, so the two gestures resolve the modifier differently.
+
+🔑 **There is no LED feedback for this gesture, and that is a hardware fault, not a gap.**
+Slot 1 has no red, so sequencer yellow and drone green both read as green on the select row.
+`MachineSwitcher` therefore prints each change on the serial port.
 
 #### 🔑🔑 A known hardware fault makes the select LED lie about the machine *(2026-12-12)*
 
@@ -1849,6 +2461,57 @@ that session carried it into a commit. The step colour table above is corrected 
 code. ❓ **Confirm that red is the colour you want**, because the drone machine takes
 green for an active gate column and red for its playhead.
 
+
+### ⚠️ OPEN — a drum channel's select LED does not show Edit mode (2026-12-13)
+
+**Status: Open. Not diagnosed. The human chose to leave it for another day.**
+
+**What the human reports.** A long press on the yellow channel select button does not put a
+**drum** channel into Edit mode. A short press selects the channel correctly. The select LED
+of that channel does not go to the blue/red blink. ✅ **The select LED of every other machine
+type works.**
+
+**🔑 What the code says, and it does not explain the fault.** The yellow long-press path holds
+**no machine-specific code**:
+
+```
+UI::ScanLongPress()  →  UI::Dispatch(ButtonType::ChannelSelectButton, longPress = true)
+                     →  UI::ToggleMode(local)  →  machine->Mode = Edit
+                     →  UI::SelectChannel(local)
+```
+
+It never reads the machine type. `src/machines/DrumMachine.h` has no part in it. Two places
+in that path do read the machine, and both only REPORT:
+
+- `UI::PaintControlRows()` blinks the select LED between `COL_RED` and `machine->Colour()`.
+  The drum colour is `COL_BLUE`.
+- `Machine::Run()` paints the step rows, and **no machine reads `Mode` in `Run()`**, so a
+  drum channel's grid looks the same in Play mode and in Edit mode.
+
+**⚠️ A second recorded fault sits on the same LED and it is not excluded.** The select row is
+`_ledFb[0]`, which is **slot 1, the fin with no red**. Under that fault the Edit blink is
+*dark against the machine colour* on every machine, not *red against the machine colour*. So
+"the blink is wrong" is expected on all five machines, and it does not by itself separate a
+drum-only fault from the slot 1 red fault. ❓ **Whether blue also fails on that row is not
+established.** If blue failed, a selected drum channel would read DARK in both modes.
+
+**⚠️ One more candidate, and it is NOT measured: the Teensy runs an older binary.** The
+`UI::SetLedRGB()` flush-batching fix of 2026-12-13 is on disk and was **not uploaded**. The
+drum machine is the only machine that moves eight playheads on one step, so without that fix
+one step costs up to 48 full chain frames and a repaint up to 384, each holding
+`noInterrupts()`. The human's earlier report — the buttons stop answering after a few minutes
+in drum mode — is the same family of symptom. ❓ **Inference from the symptom shape plus a
+real defect found in that area. NOT measured.**
+
+**The test order when this is picked up again.** Read the state, never the LED:
+
+1. Select a drum channel and send **`d`**. It prints `mode=Edit` or `mode=Play`.
+2. Send **`l`** to turn the button log on, then long-press the yellow button. The line reads
+   **`LONG  select n`** or **`PRESS select n`**. `LONG` proves the gesture fires and sends the
+   search to the LED. `PRESS` proves the scan never reached `LONG_PRESS_MS`.
+3. Send `d` again and compare.
+4. Upload the current build first if the answer is `PRESS`, because the flush fix is not on
+   the Teensy.
 ### Open questions
 
 1. ✅ **Long press — answered 2026-12-07.** See [Long press](#long-press) above.

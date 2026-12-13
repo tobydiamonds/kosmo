@@ -902,6 +902,62 @@ the head's `SER_IN` — carries `Net-(J10-Pin_13)`, which lands on **`J12` pad 1
 connector. That is the origin of the dirty-tail prediction. ❓ We observe a **clean** tail, so
 something holds that head low, most plausibly a `SER_IN` → `GND` wire moved there per the rule above.
 **Not visually confirmed**, but no longer an unexplained contradiction.
+#### ✅ The fin 6 → fin 5 link of the '165 chain was open — REPAIRED 2026-12-13
+
+**Status: the human reports it fixed.** ✅ **A loose connector between fin 6's `U3` `QH` and the
+connector on the main board.** There was no connection from fin 6 to fin 5 in the 74HC165 chain.
+Reported by the human on 2026-12-13. ⚠️ **The repair is the human's. I did not diagnose it and I have
+not seen a reading.**
+
+**The net, read from the netlist:** `U3` chip pin 9 is `Q7`, which leaves the fin on `J15` pad 14 as
+`165_QH`, and it lands on the next fin's `J15` pad 13, `165_SER_IN`. The button chain runs `J10` →
+`J9` → … → `J1` → Teensy, so **fin 6 pad 14 feeds fin 5 pad 13.**
+
+🔑🔑 **A break in a chain link hides every fin BEHIND it, and for the buttons "behind" means the
+HIGHER slot numbers.** The data flows from slot 10 toward slot 1, which is the opposite direction to
+the MAX7219 LED chain. So an open at fin 6's `QH` makes **rows 6, 7, 8, 9 and 10** invisible at once,
+while rows 1 to 5 still read. The blast-radius rule this rig already records for pin 19 therefore
+applies to the button chain as well, **mirrored**: a break at slot 1 hides the whole panel, a break at
+slot 10 hides one row.
+
+🔑 **A connector can be seated enough to pass the buses and still fail the chain.** On the fin
+connector, pads **13 and 14 are the only point-to-point signals** — `165_SER_IN` in and `165_QH` out.
+Every other signal on that connector is a parallel bus: power, ground, `/165_CLK`, `/165_SH{slash}LD`,
+`/MAX_CLK`, `/MAX_LOAD`. So a partly seated connector fails the chain link **first**, and leaves the
+fin otherwise alive — powered, clocked, loading and lighting. ⚠️ **Therefore "the fin works" never
+clears its chain link.** The same trap is already on record for the LED side: *"it tested OK
+individually" does not clear a board's `DOUT`*.
+
+⚠️⚠️ **THIS CONTRADICTS THE 2026-12-07 LOAD MAP AND THE CONTRADICTION IS NOT RESOLVED.** That map
+records rows **9 and 10 reporting correctly** while rows 5 to 8 did not load, and it rests on exactly
+that: *"rows 9 and 10 — which sit upstream of all four — report correctly."* Rows 9 and 10 cannot
+reach the Teensy through an open fin 6 `QH`. Two readings fit:
+
+1. **The connector came loose after 2026-12-07.** The repair that day fitted patch wires to the
+   74HC165 chips of slots 5, 6, 7 and 8, which means fin 6's connector was handled. 🔑 This rig has
+   two recorded cases of a fin changing state with no repair, and connector pressure is a known
+   mechanism here.
+2. **The 2026-12-07 load map was wrong about rows 9 and 10.** That would also undermine the reasoning
+   that localised the 64 dead buttons to `~PL`.
+
+❓ **Reading 1 is the more plausible and it is an INFERENCE, not established.** Nobody metered the
+link on 2026-12-07.
+
+❓ **Three things are now unknown and the human should answer them before the next repair:**
+
+1. **Do all 160 buttons read now?** The 2026-12-07 entry claims all 160 load. If that claim was taken
+   while this link was open, rows 6 to 10 were never proven.
+2. **Are the slots 5–8 `~PL` patch wires still fitted?** If the real fault was always this connector,
+   those wires may be unnecessary — and `row4`'s patch wire of 2026-12-05 was already removed as
+   unnecessary once. ⚠️ **Record removals, not just additions.**
+3. **Do `row4` STEP 6 and `row7` STEP 9 still read dead?** Both sit behind fin 6 for `row7`.
+
+✅ **The test that settles all three:** press and **hold** one button on each of rows 6, 7, 8, 9 and
+10, one at a time, and read `s` each time. 🔑 **A held button appears in the static `raw=0x....` dump
+with no capture window.** ⚠️ **Every negative needs a control press in the same reading** — press a
+known-good row 1 button at the same time, because an empty reading and a dead button are
+indistinguishable.
+
 
 #### ✅ `/165_SH{slash}LD` did not reach slots 5–8 — REPAIRED 2026-12-07, 64 buttons recovered
 
@@ -3991,6 +4047,14 @@ whether the byte pattern moves. It is the cheapest noise test this module has.
 
 ##### Clock — a hardware pass-through, decided 2026-09-18
 
+
+✅ **The firmware takes this input as of 2026-12-13.** `src/Clock.h` attaches a RISING interrupt to
+**pin 15** and sets `pinMode` to `INPUT`. 🔑 **Never `INPUT_PULLUP` here** — the internal pull-up
+would fight `R71`, the 3.3 kΩ lower leg of the divider. `R69`, the 100 kΩ to ground on the 5 V node,
+already gives a defined low with nothing patched. See
+[the main doc](16-channel-sequencer.md#-the-clock-in-jack-is-implemented-and-validated-2026-12-13). ⚠️ **Not yet
+validated on hardware** — no edge has been seen in firmware.
+
 **The clock output is a copy of the clock input, and the Teensy is not in the path.** `J21` (`CLOCK-IN`) receives a 5 V clock from the Tempo module; `J18` reproduces it; the Teensy taps it as an interrupt. All the conditioning happens on the **5 V side**, and only the Teensy branch is shifted down — the opposite of the earlier arrangement, which had Teensy pin 6 driving the output.
 
 ✅ **The expected level is now stated in the specification, and it agrees with what is drawn.** The user manual's 2026-10-06 revision asks for a "**+5 V** clock signal with 24 ppqn" — the level this conditioning chain was designed around, so nothing here changes. ⚠️ It does not answer [main doc open question 6](16-channel-sequencer.md#open-questions): *where* Case 2's clock comes from is still open, and a patch cable from Case 1's Tempo module is still ruled out.
@@ -4595,7 +4659,7 @@ Verified against the PJRC pinout card (`card11a_rev4`) and, as of 2026-09-18, ag
 | 11 | 13 | `U33` 2A → `/MAX_DIN` | SPI MOSI | ✅ shifted, then `J1.3` **and** `J16.3` |
 | 13 | 35 | `U33` 4A → `/MAX_CLK` | SPI SCK | ✅ shifted, then all eleven slots. ⚠️ onboard LED sits on this pin |
 | 14 | 36 | `/RESET` | — | `D19` + `R24` 10 kΩ to `/TEENSY_3V3`. ⚠️ **diode backwards — cannot pull low** |
-| **15** | 37 | *(free — allocated)* | — | ❓ **The clock interrupt.** Divided or buffered down from `U12.8`; trigger RISING |
+| **15** | 37 | `/CLOCK_IN` | — | ✅ **The clock interrupt, and the firmware uses it as of 2026-12-13.** Divided down from `U12.8` by `R70` 2K2 / `R71` 3K3; trigger RISING, `pinMode` `INPUT` and never `INPUT_PULLUP` |
 | **16** | 38 | `/I2C_CLK{slash}RX` | **Wire1 SCL1 *or* Serial4 RX4** | The external bus pair → `J30.3`. ✅ Dual-purpose by design: I2C or UART is a firmware choice |
 | **17** | 39 | `/I2C_DATA{slash}TX` | **Wire1 SDA1 *or* Serial4 TX4** | → `J30.4`. **This is the inter-case serial link** *(decided 2026-10-03)*. Both ends are 3.3 V Teensys, so the missing level shifter is correct, not a defect |
 | ~~18~~ | 40 | *(unconnected)* | Wire SDA | ⚠️ **Corrected 2026-10-03.** Earlier revisions of this table put I2C here; the board as fabbed leaves pads 40/41 unconnected (`unconnected-(U2-18_A4_SDA-Pad40)`) |
