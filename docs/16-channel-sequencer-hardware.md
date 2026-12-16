@@ -44,7 +44,7 @@ A board of depth *D* tilted θ off the panel normal projects `D · sin θ` into 
 | **Master + Bus** | 1 | **One board.** Teensy 4.1, I2C, clock/reset inputs, MIDI, level shifting, USB host header — *plus* the 10 fin connectors, daisy-chain routing and power distribution |
 | **Row** | 10 | **All ten identical, including population** — 16 RGB buttons/LEDs, 1 MAX7219, 2× 74HC165 |
 | **Step settings** | 1 | 12 encoders, 15 displays, flat behind the panel |
-| **USB host hub** | **0 — bought** | ✅ **Settled 2026-10-11: Goobay GB-74456**, 4-port, external 5 V 4 A PSU. No board is fabbed. A custom ~40 × 50 mm board remains stage 2, built only if bring-up shows a reason, and **never on the master board** — see [Bought](#-bought--goobay-gb-74456-2026-10-11) and [USB Host Hub Board](#usb-host-hub-board) |
+| **USB host hub** | **0 — bought** | ✅ **Settled 2026-10-11: Goobay GB-74456**, 4-port. ✅✅ **VALIDATED ON HARDWARE 2026-12-16 — it enumerates and passes MIDI.** ⚠️ **It is BUS-POWERED, not externally powered:** the hub takes its upstream +5 V from `J20` pad 1, fed by the module 4 A PSU through a 500 mA fuse. No board is fabbed. A custom ~40 × 50 mm board remains stage 2, built only if bring-up shows a reason, and **never on the master board** — see [Bought](#-bought--goobay-gb-74456-2026-10-11) and [USB Host Hub Board](#usb-host-hub-board) |
 
 **Master and bus are one PCB — decided.** They were originally separate. Merging removes a ~17-pin interface (row-LED chain, button chain, rails, optional chain-integrity returns) and puts the MAX7219 level-shifting buffer (`U33`, 74AHCT125) at the head of the row chain with no connector between it and the fins. ✅ **`U33` is wired and verified** — see [MAX7219 level shifting](#-max7219-level-shifting). It works because the bus board is parallel to the panel: the merged board becomes the rearmost part of the module, so the Teensy's USB port and SD card end up the *most* accessible things in it rather than the least. See [Master + Bus Board](#master--bus-board).
 
@@ -3843,7 +3843,7 @@ Not a separate board — these live on the lobe of the [Master + Bus Board](#mas
 | MIDI OUT A + B | **One UART TX** through two independent series-resistor buffers — the outputs are duplicates | ✅ 220 Ω in all four legs (`R22`/`R23` +5 V, `R30`/`R67` driver). ⚠️ both driver legs still share `U12.4` |
 | MAX7219 level shifting | 74AHCT125 at 5 V | ✅ **`U33` wired and verified** — four channels, power unit on `/+5V`, all four `OE` tied low (⚠️ pin 13 via Teensy pad 34, not the `GND` net) |
 | 3.3 V supply | Bus-supplied; **no local LDO** | ✅ `/+3V3` from `J30.2`, kept separate from `/TEENSY_3V3` by design |
-| USB host | Header, **three wires only** — D−, D+, GND to the hub. VHST unconnected | ✅ `J20` 4-pin: +5 V, D−, D+, GND; VHST (pad 55) unconnected. ✅ **No polyfuse needed** *(2026-10-11)* — the hub has its own 5 V 4 A PSU. ❗ **`J20.1` (+5 V) must be left unwired** |
+| USB host | Header, **all FOUR wires** — +5 V, D−, D+, GND to the hub. VHST unconnected | ✅ `J20` 4-pin: +5 V, D−, D+, GND; VHST (pad 55) unconnected. ✅✅ **AS-BUILT, VALIDATED 2026-12-16: the hub is BUS-POWERED. `J20` pad 1 IS wired**, fed from the module's 4 A PSU through a **500 mA fuse**. ⚠️ The 2026-10-11 "hub has its own 5 V 4 A PSU" entry was the MODULE's PSU, conflated. ❗ The old "leave `J20.1` unwired" rule is **VOID** |
 | SD card | Teensy 4.1's built-in slot — faces rearward on the lobe, reachable with the back cover off | ✅ nothing to draw |
 | Schmitt inverter | 74HCT14 | ⚠️ `U12` is a **`74HC14`**, not HCT — see below |
 
@@ -4394,24 +4394,52 @@ own brick. This **supersedes** the "5 V from the Kosmo rail through a 500 mA pol
 and repeated below, and it is a real improvement — see
 [the rail hazard](#-a-40-a-rail-reaching-usb-connectors).
 
-❗ **Build rule that replaces the polyfuse: leave `J20.1` unwired.** The connection to the hub is
-**D−, D+ and GND only**. `J20.1` is on the 40 A `+5V` net, so wiring it would reintroduce the exact hazard
-the external PSU removes, and the polyfuse would become mandatory again.
+❗❗ **VOID — SUPERSEDED BY THE AS-BUILT, 2026-12-16.** ❗ *Build rule that replaces the polyfuse: leave
+`J20.1` unwired. The connection to the hub is **D−, D+ and GND only**. `J20.1` is on the 40 A `+5V` net,
+so wiring it would reintroduce the exact hazard the external PSU removes, and the polyfuse would become
+mandatory again.*
+
+🔑🔑 **What is actually built, confirmed by the human and validated on the bench: the hub is
+BUS-POWERED.** `J20` pad 1 **IS** wired. It carries the hub's upstream +5 V from the module's own
+external **4 A** PSU, through a **500 mA fuse** — which is exactly the mitigation the bus-powered branch
+of this document always required, so the as-built is a *different valid branch*, not a violation.
+
+⚠️ **The 2026-10-11 premise was wrong.** The GB-74456 has **no brick of its own** — the photos in
+`kosmo 16 channel sequencer/hardware/usb-splitter/` show one captive cable and **no DC input jack**. The
+"external 5 V 4 A PSU" on record was the **module's** 4 A PSU, conflated with the hub's. Consequences:
+
+- ✅ The **500 mA fuse is mandatory and it is fitted.** It is the whole mitigation. 500 mA is the ceiling
+  for the hub **and** anything bus-powered across all four ports together.
+- ✅ **The upstream VBUS detect problem is avoided, by luck of the as-built.** A self-powered USB device
+  asserts its D+ pull-up only when it sees host power, and the hub is a device on its upstream side.
+  🔑 **Had pad 1 been left open as the void rule demanded, the hub might never have enumerated.** This
+  document applied the VBUS-detect rule to the downstream synths and never to the hub itself.
+- ⚠️ **The rail reaching the USB sockets is the module's 4 A supply.** The 40 A figure belongs to Case 1.
+- ✅ **VHST (pad 55) stays unconnected**, so nothing back-feeds the TPD3S014 on the Teensy. That part of
+  the original reasoning is untouched and still correct.
+
+✅✅ **Validated on hardware 2026-12-16:** a KeyStep Pro enumerated through the hub as
+`VID:PID 1C75:0218` in slot 1 and streamed 3,870 MIDI messages. 🔑 **Enumeration is the test** — it is a
+two-way control transfer on D+ and D−, so it proves the pair. ⚠️ **A powered device proves only the
++5 V wire**, because a hub feeds every port whether or not the data pair is connected at all.
+🔑 The clock backlog read **1** with USB streaming and the monitor off, and **7** only while the serial
+monitor printed — so `usbHost.Task()` did not disturb the clock loop. ⚠️ **One device, not three synths.**
 
 ⚠️ **Two of this project's own *avoid* criteria were accepted here, and neither has been bench-checked.**
 It is a **USB 3.x** hub and a **consumer hub in a shell** — both in the avoid column of the table below.
 A SuperSpeed hub presents a separate USB 2.0 hub to a USB 2.0 host, which the Teensy 4.1 is, so the 2.0
 path should be the one that enumerates and the `Device_t`/`Pipe_t` budget should be unchanged — but
-**that is reasoning, not a measurement**. Open items: ❓ does it enumerate under `USBHost_t36` at all;
+**that is reasoning, not a measurement**. ✅ **Measured 2026-12-16: it DOES enumerate.** Remaining open items:
 ❓ does it have per-port current limiting; ❓ how does an aluminium shell with a captive cable mount inside
-the case; ❓ is the brick Class II (no protective earth); ❓ where does its mains come from. Tracked as
+the case. ⚠️ **The Class II and the "where does its mains come from" items are VOID — there is no brick.
+The hub is bus-powered from the module 4 A PSU through a 500 mA fuse** *(as built, 2026-12-16)*. Tracked as
 [OQ 39](16-channel-sequencer.md#raised-by-the-humans-2026-10-11-inputs).
 
 **✅ This is what is drawn.** `J20` is a 4-pin header wired exactly to the stage-1 architecture:
 
 | `J20` | Net | Teensy |
 |---|---|---|
-| 1 | `+5V` (Kosmo rail) — ❗ **leave unwired** *(2026-10-11)*; the hub has its own PSU | — |
+| 1 | `+5V` — ✅ **WIRED, as built 2026-12-16.** It feeds the bus-powered hub from the module 4 A PSU through a **500 mA fuse**. ⚠️ The *"leave unwired, the hub has its own PSU"* rule of 2026-10-11 is **VOID** | — |
 | 2 | `Net-(J20-Pin_2)` | pad 56, `D−` |
 | 3 | `Net-(J20-Pin_3)` | pad 57, `D+` |
 | 4 | `GND` | pad 58, `GND` |
@@ -4667,7 +4695,7 @@ Verified against the PJRC pinout card (`card11a_rev4`) and, as of 2026-09-18, ag
 | 27 | 19 | `/165_ENC_CLK` | SPI1 SCK1 | |
 | — | 46 | `/TEENSY_3V3` | 3V3 out | Feeds `R20` and `R24` only — **not** the `+3V3` rail |
 | — | 48 | `+5V` | VIN | |
-| — | 56, 57 | `J20` D−, D+ | USB host | Pad 55 (host 5 V) unconnected — ✅ hub fed from **its own 5 V 4 A PSU** *(2026-10-11)*, not the Kosmo rail; `J20.1` unwired |
+| — | 56, 57 | `J20` D−, D+ | USB host | Pad 55 (host 5 V) unconnected — ✅ still correct, nothing back-feeds the TPD3S014. ⚠️ **But the hub is BUS-POWERED: `J20.1` IS wired** from the module 4 A PSU through a 500 mA fuse *(as built, validated 2026-12-16)* |
 
 **16 GPIO of 42 drawn, and the count stays there**: pin 15 takes the clock interrupt as pin 6 is released by the pass-through. Notably free after that: **6** (freed; the spare `U12` gate F could diode-OR a Teensy-generated clock onto `J18` if that is ever wanted), **12** (SPI MISO — still the right home for a `MAX_DOUT` return), **18/19** (released when the bus pair moved to 16/17), **26** (`MOSI1`, was `QUAD_SER_IN`), **28** (was `SW_DATA`; the switch chips cascade instead). Both CAN ports (22/23, 30/31), Wire2 (24/25) and every analog pin remain untouched.
 

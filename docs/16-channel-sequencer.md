@@ -1316,7 +1316,7 @@ is likely fatal; both are now bring-up checks rather than settled facts:
 
 | Divergence | Why it was on the avoid list | What it means now |
 |---|---|---|
-| **It is a USB 3.x hub** | "Two logical hubs in one package, no benefit at MIDI rates" | A SuperSpeed hub exposes a **separate USB 2.0 hub** to a non-SuperSpeed host, and the Teensy 4.1 host is USB 2.0 — so only the 2.0 path should enumerate and the `Device_t`/`Pipe_t` budget is unchanged. ⚠️ **Untested against `USBHost_t36`.** This is now the **first** thing to check on the bench |
+| **It is a USB 3.x hub** | "Two logical hubs in one package, no benefit at MIDI rates" | A SuperSpeed hub exposes a **separate USB 2.0 hub** to a non-SuperSpeed host, and the Teensy 4.1 host is USB 2.0 — so only the 2.0 path should enumerate and the `Device_t`/`Pipe_t` budget is unchanged. ✅ **VALIDATED 2026-12-16 — it enumerates and passes a device through.** A KeyStep Pro reached slot 1 through it. The USB 3.x divergence is not fatal |
 | **It is a consumer hub in a shell** | "The PCB is not designed to be mounted" | Mechanical integration is unsolved: an aluminium shell and a captive cable, inside the case. ❓ Mounting method not specified |
 | **Hub IC unknown** | FE1.1s / GL850G / CH334F were preferred as proven | Cannot be checked against a datasheet in advance. Read the VID:PID off it once powered — `USBHost_t36` will print it |
 
@@ -1342,13 +1342,47 @@ the earlier decision that "the hub's VBUS comes from the Kosmo 5 V bus". The cho
 [Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) ships with its own brick, which powers
 the hub and presents 5 V on the downstream ports so the synths detect a host and enumerate.
 
+#### ⚠️⚠️ SUPERSEDED BY THE AS-BUILT — the hub is BUS-POWERED *(2026-12-16)*
+
+🔑🔑 **The decision below is wrong about the as-built module, and the bench is the fact.**
+The human reports, and the bench confirms: **`J20` pad 1 IS wired. It feeds the hub's upstream
++5 V from the module's own external 4 A PSU, through a 500 mA fuse.** The hub has **no brick of
+its own** — the four photos in `kosmo 16 channel sequencer/hardware/usb-splitter/` show an
+aluminium shell with one captive cable and **no DC input jack**.
+
+🔑 **So the "external 5 V 4 A PSU" recorded on 2026-10-11 was the MODULE's 4 A PSU, not the
+hub's.** The two were conflated, and every consequence drawn from a self-powered hub falls with
+it. What is true of the as-built:
+
+- ❗ **`J20` pad 1 is wired, not left open.** The "leave `J20.1` unwired" build rule is **void**.
+- ✅ **The 500 mA fuse is fitted** and it is the whole mitigation, exactly as the earlier
+  bus-powered branch of this document required. ⚠️ 500 mA is now the ceiling for the hub **and**
+  for anything bus-powered on all four ports together. It holds while every synth stays
+  mains-powered, which all three are.
+- ✅ **The upstream VBUS detect question does not bite.** A self-powered USB device asserts its
+  D+ pull-up only when it sees host power — and the hub is a device on its upstream side. With
+  pad 1 live it sees 5 V. ⚠️ Had pad 1 been left open as the rule below demanded, the hub might
+  never have enumerated. That gap was never written down on the upstream side.
+- ⚠️ **The rail that reaches the USB sockets is the module's 4 A supply, not a 40 A one.** The
+  40 A figure in the hazard sections below belongs to Case 1. It is still 4 A behind four
+  sockets, so the fuse earns its place.
+
+✅ **Validated on hardware 2026-12-16** — see
+[the bring-up result](#-usb-host-validated-on-hardware-2026-12-16) below.
+
+The original decision follows, kept because its reasoning about VHST still stands.
+
+---
+
 Wiring, and the one thing not to get wrong:
 
-- **Teensy host header → hub: D−, D+ and GND only.** Unchanged — and now this is the *whole* of the
-  electrical connection between the module and the hub.
-- ✅ **Hub 5 V input → its own PSU.** **Not** the Kosmo rail. The 500 mA polyfuse that the previous
-  decision made mandatory is **no longer required**, because the rail is no longer in the path.
-- ⚠️ **This holds only if the host header's +5 V leg is left unconnected.** The schematic's `J20` is a
+- **Teensy host header → hub: D−, D+ and GND only.** ⚠️ **SUPERSEDED — the as-built wires four,
+  including +5 V on `J20` pad 1.**
+- ✅ **Hub 5 V input → its own PSU.** ⚠️ **SUPERSEDED — there is no hub PSU.** **Not** the Kosmo
+  rail. The 500 mA polyfuse that the previous decision made mandatory is **no longer required**,
+  because the rail is no longer in the path.
+- ⚠️ **This holds only if the host header's +5 V leg is left unconnected.** ⚠️ **SUPERSEDED — it
+  is connected, behind a 500 mA fuse.** The schematic's `J20` is a
   4-pin header with a `+5V` pin tied to the same net as the sixteen MAX7219s — i.e. the 40 A rail. With an
   externally-powered hub that pin must be **left unpopulated / not wired**. If someone wires it anyway,
   the 40 A hazard returns in full and the polyfuse becomes mandatory again. See
@@ -1360,6 +1394,53 @@ Wiring, and the one thing not to get wrong:
 - Current drawn from the brick is small: hub logic plus VBUS sensing, not device operating current. The
   [hardware doc's budget](16-channel-sequencer-hardware.md#power-budget) put this at **~0.15 A typical**,
   so **4 A is roughly 25× what the load needs**.
+
+#### ✅✅ USB host — VALIDATED ON HARDWARE *(2026-12-16)*
+
+**The whole host path works. An Arturia KeyStep Pro enumerated through the hub and its sequencer
+streamed MIDI into the module.**
+
+```
+USB HOST slot 1: device found  VID:PID 1C75:0218  "KeyStep Pro"
+USB1 cable 0 90 note on   ch 1  d1 60  d2 100
+USB1 cable 0 F8 clock
+```
+
+3,870 messages in the first run and 2,202 after a reset, with note-on, note-off and 24 PPQN
+clock all parsed correctly.
+
+🔑🔑 **ENUMERATION IS THE TEST, NOT THE NOTES.** A device that appears in a slot has completed
+control transfers on D+ and D− **in both directions**, so enumeration alone proves the data
+pair. ⚠️ **Power on the device proves ONLY the +5 V wire** — a hub puts 5 V on every downstream
+port whether or not D+ and D− are connected at all. Do not read a lit device as a working link.
+
+✅ **This closes three open items at once:**
+
+| Item | Result |
+|---|---|
+| ❓ Does the USB 3.x hub enumerate under `USBHost_t36` at all — *"the first thing to check on the bench"* | ✅ **YES.** The GB-74456 enumerates and passes a device through. The USB 3.x divergence from the buying criteria is **not fatal** |
+| ❓ Is the `J20` wiring right | ✅ **YES**, all four wires, no D+/D− swap needed |
+| ❓ Does `myusb.Task()` disturb step timing — bench check (b) | ✅ **Not with one device.** See below |
+
+🔑 **The timing measurement, and the confound it caught.** `Clock`'s largest backlog read **7**
+while the serial monitor printed 3,135 lines, and **1** — the floor — with the monitor off and
+the same USB traffic flowing. **So the backlog came from `Serial.print`, not from
+`usbHost.Task()`.** The board was reset between the two readings, because the backlog is a
+high-water mark that never falls. ⚠️ **This is ONE device, not three synths streaming**, so
+bench check (b) is answered only in part.
+
+⚠️ **Still owed:** USB MIDI **output** into a synth, three synths streaming together, and
+❓ whether the hub has per-port current limiting.
+
+⚠️ **The keyboard is a bench aid, not a fitted part.** It is not one of the three internal
+synths and it was removed after the test.
+
+🔑 **The wire colours were never identified from the photos, and they did not need to be.** Six
+insulated wires plus a bare drain is not the four-wire USB 2.0 code, so the colours could not be
+trusted. The method that worked: wire the four, then let enumeration judge it. **A D+/D− swap
+causes no damage**, so one retry with pads 2 and 3 exchanged costs nothing. The bare drain stays
+**unconnected at the Teensy end** — it is already bonded to the hub shell, and bonding both ends
+builds the loop that the MIDI IN shield rule exists to avoid.
 
 ⚠️ **The 40 A hazard is replaced by a 4 A one, not eliminated.** Four unprotected USB-A sockets now sit
 behind a 4 A supply instead of a 40 A one. That is a very large improvement and it is the right trade, but
@@ -2111,6 +2192,28 @@ that lane's voice note. ❓ Whether a swap should clear the lane heads is not de
 | `d` | Prints the channel fields and all eight lanes, each with its note, length, velocity, CCs and a 16-character pattern map |
 | `9` `8` | Now refuse a drum channel |
 
+#### The USB host monitor — `h` *(2026-12-16)*
+
+✅ **`h` turns the USB host monitor on and off, and prints every slot** with its VID:PID and its
+product name. `i` gained a `--- usb host ---` block that prints the slot list, the device count,
+the message count and, when no device is present, the check order: hub power, then swap `J20`
+pads 2 and 3, then common GND, then whether the device is MIDI class at all.
+
+🔑 **`PollUsb()` now drains every slot's receive queue on every pass, and that is not optional —
+a queue that fills stalls the device.** The firmware previously called `usbHost.Task()` and never
+read a single slot, so **no USB MIDI input could be observed at all**, however good the wiring.
+
+⚠️⚠️ **This is DIAGNOSTIC ONLY. USB host still feeds no step and no clock.** A key played on a
+USB keyboard changes nothing, exactly as `src/MidiController.h` specifies: *"The USB host devices
+are NOT read for note entry. Only DIN IN is."* ❓ **Whether a USB keyboard should become a
+note-entry source is NOT decided** — it is a plan change, not a fix.
+
+⚠️ **The name string arrives asynchronously**, so it can print empty on the first line.
+⚠️ A device enumerates a few seconds after reset, so an `i` sent at boot shows four empty slots
+and the arrival line follows it.
+
+Compiles at FLASH **62,712** / RAM1 variables **88,672**.
+
 #### ⚠️ What this machine does not do
 
 - **No paging**, so no lane longer than 16 steps. See the storage conflict above.
@@ -2194,9 +2297,31 @@ degradation that appears **after minutes**, and rail sag that drops a MAX7219 be
 **dark** instead of white. That would cut the lit LED count by about 8×. ⚠️ The human ratified
 white for an inactive step on the sequencer machine, so this is not a change to make quietly.
 
-#### ❓ 3. The measured tempo is half the source tempo — not resolved
+#### ✅ 3. The measured tempo is half the source tempo — RESOLVED 2026-12-16, by elimination
 
-The source shows **172 BPM** and the module measures **86**. ⚠️ **The measurement code was
+✅✅ **The CLOCK IN path is correct at 24 PPQN, validated on hardware 2026-12-16.** The source
+showed **161 BPM** and the module measured **161 BPM** — an exact match, over a 15,526 µs pulse
+interval, with **0 edges rejected as phantom**.
+
+🔑🔑 **That eliminates the second reading below. A chain that drops every other edge cannot read
+any source exactly.** The jack, the cable, the `U12` 74HCT14 conditioning and `MeasureTempo()`
+all read this source with no error at all, so they did not halve the earlier one either.
+**The 2026-12-13 reading was the SOURCE sending 12 PPQN.**
+
+⚠️ **This holds only while the cable and the jack are the same as on 2026-12-13.** If either was
+swapped between the two sessions, the elimination does not apply and the item reopens.
+⚠️ **The earlier source device is still a suspect object, not a cleared one** — it may still sit
+at 12 PPQN, in which case it plays this module at half speed again. Check the PPQN setting on
+that device before you use it as a clock master.
+
+✅ **Also cleared by the same reading: the 1,000 µs phantom-edge guard does not eat edges.**
+3,299 edges arrived and 0 were rejected.
+
+The original entry is kept below, because the method that settled it is reusable.
+
+---
+
+The source showed **172 BPM** and the module measured **86**. ⚠️ **The measurement code was
 audited and it is correct:** `MeasureTempo()` times a window of exactly 24 pulses and computes
 `60e6 / elapsed`, which is 172 for a 14,535 µs pulse period. A reading of 86 means the gap
 between counted pulses is **29,070 µs — exactly twice the period 24 PPQN at 172 BPM needs.**
@@ -2698,5 +2823,5 @@ playheads of a drum step now cost six frames for the whole pass, not up to 48.
 ### Raised by the human's 2026-10-11 inputs
 
 38. ❗ **What does discard do when there is no last-saved state?** Dropping the PSRAM baseline *(2026-10-11)* makes the channel discard gesture an **SD re-read** of that channel from `song_<n>`. But two already-settled decisions collide with it: with **no master connected** the module never writes the card, and ❓ whether it *reads* `song_1` at boot in that state is still open (OQ 36). If it does not auto-load, the working song starts empty, nothing was ever saved, and **discard has nothing to return to**. ⚠️ **This is the state the module is in right now**, because Case 1's end of the link is not fitted. The smallest coherent options: discard becomes a **no-op or error flash** when the card has no song at the current index, or the module **auto-loads `song_1` at boot** (which would also answer OQ 36's second sub-question). ⚠️ Also unmeasured: an SD read has unbounded latency, so discard must run **in the loop, never in the clock ISR**. See [What dropping the baseline costs](#-what-dropping-the-baseline-costs).
-39. ⚠️ **The chosen hub diverges from this project's own buying criteria, and nothing has been bench-checked.** The [Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) ✅ satisfies the criterion that mattered (external 5 V 4 A PSU, so VHST stays unconnected and the 40 A rail leaves the USB connectors). ⚠️ But it is a **USB 3.x** hub and a **consumer-shell** unit — both in the stage-1 *avoid* column — and its **hub IC is not published**. Open: ❓ does it enumerate under `USBHost_t36` at all (first bench check); ❓ does it have per-port current limiting, or does one bad cable take all four ports down behind 4 A; ❓ how is an aluminium shell with a captive cable mounted inside the case; ❓ is the brick **Class II** (no protective earth), which decides whether it adds an earth path to the [already-logged hum](README.md); ❓ **where its mains comes from** — [`power-distribution.md`](power-distribution.md) does not account for a second mains supply inside the enclosure. ⚠️ **And one build rule that must not be lost:** the `J20` **+5 V leg must be left unwired**, or the 40 A rail reaches the hub again and the 500 mA polyfuse becomes mandatory after all.
+39. ✅ **MOSTLY CLOSED 2026-12-16 — the hub is bench-checked and it works.** ✅ It enumerates under `USBHost_t36` and passes a device through, so the **first bench check passes** and the USB 3.x divergence is not fatal. ⚠️⚠️ **But the premise of this item was wrong: the hub has NO PSU of its own. It is BUS-POWERED from the module's 4 A rail through a 500 mA fuse, on `J20` pad 1.** The "external 5 V 4 A PSU" recorded on 2026-10-11 was the module's own supply, conflated with the hub's. So the Class II question and the "where its mains comes from" question **do not apply — there is no second mains supply.** ❓ **Still open: per-port current limiting, and how an aluminium shell with a captive cable mounts inside the case.** ❗ **The build rule is VOID — `J20` pad 1 IS wired.** Full detail: [the as-built note](#-superseded-by-the-as-built--the-hub-is-bus-powered-2026-12-16). The original text follows. ⚠️ **The chosen hub diverges from this project's own buying criteria, and nothing has been bench-checked.** The [Goobay GB-74456](#-the-hub-is-chosen--goobay-gb-74456-2026-10-11) ✅ satisfies the criterion that mattered (external 5 V 4 A PSU, so VHST stays unconnected and the 40 A rail leaves the USB connectors). ⚠️ But it is a **USB 3.x** hub and a **consumer-shell** unit — both in the stage-1 *avoid* column — and its **hub IC is not published**. Open: ❓ does it enumerate under `USBHost_t36` at all (first bench check); ❓ does it have per-port current limiting, or does one bad cable take all four ports down behind 4 A; ❓ how is an aluminium shell with a captive cable mounted inside the case; ❓ is the brick **Class II** (no protective earth), which decides whether it adds an earth path to the [already-logged hum](README.md); ❓ **where its mains comes from** — [`power-distribution.md`](power-distribution.md) does not account for a second mains supply inside the enclosure. ⚠️ **And one build rule that must not be lost:** the `J20` **+5 V leg must be left unwired**, or the 40 A rail reaches the hub again and the 500 mA polyfuse becomes mandatory after all.
 40. ⚠️ **The DIN bandwidth ceiling became a global limit, and it has never been measured.** Removing `midiPort` *(2026-10-11)* sends every message to USB **and** both DIN sockets, which deletes the "prefer USB-routed tracks for heavy envelope use" escape hatch that this document relied on. The ~**12 simultaneous volume envelopes** saturation figure now applies to the whole instrument unconditionally. ❓ Open: whether that ceiling is ever reached in practice, and if so whether the mitigation is **thinning ramp points** (currently 10 per step), **coalescing CC7 updates per output tick**, or reintroducing some form of per-track routing. ⚠️ The figure is arithmetic from the 31,250 baud line rate, **not a measurement**. See [Envelope](#envelope).
