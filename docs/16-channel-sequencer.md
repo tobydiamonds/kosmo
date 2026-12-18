@@ -2706,7 +2706,11 @@ playheads of a drum step now cost six frames for the whole pass, not up to 48.
 
 🔑 **This also removes the decode-mode argument against the renderable-alphabet problem.** A software font is needed anyway, so the [eight scale codes that a 7-segment digit cannot form](#-eight-of-the-fourteen-display-codes-cannot-be-rendered-on-a-7-segment-digit) are unaffected either way — that problem is the digit's geometry, not the chip's font.
 
-⚠️ **The scale of the work is not yet known.** `U28` is one of six display MAX7219s and it carries 2 of the 15 windows. ❓ **Nobody has measured the other 13 windows**, and the cause of the permutation is the human's rework of how the displays attach, so **the other five chips may each carry their own permutations.** Worst case the firmware holds **15 segment maps**. Measure each window with the `s0` to `s7` holds in the test sketch before writing any display code.
+✅ **THE SCALE OF THE WORK IS SETTLED — the human decided on 2026-12-18 that the maps generalise by DISPLAY TYPE.** Every 3-digit window wires like `U14` and every 2-digit window wires like `U19`, because the rework used one method for each display type. So the firmware needs **three segment maps, not fifteen** — one per display type — and the two measured maps already cover **13 of the 15 windows** (8 three-digit, 5 two-digit).
+
+⚠️ **This is a decision, not a measurement, and the code should hold the map per display type rather than per window** so that one exception stays cheap to express.
+
+❓ **The 4-digit map is still unknown.** `ENV` and `TRIGGER` are the two 4-digit windows, and one test covers both: `U31` driving `U15` on digit registers 3, 4, 5 and 6. Prerequisites, the bypass wire and the free 3-digit cross-check on `U25`: `docs/16-channel-sequencer-hardware.md` → "the maps generalise by DISPLAY TYPE". Measure it with the `s0` to `s7` holds before writing any display code.
 
 ⚠️ **The digit map, by contrast, came out as the design draws it** — `U14` on digit registers 0, 1 and 2, `U19` on 3 and 4. ❓ **The `d0` to `d7` walk was not run.** The order is accepted because the count reads correctly left to right, which a wrong order would break. So **which three registers are unused is confirmed by inference, not by measurement.**
 

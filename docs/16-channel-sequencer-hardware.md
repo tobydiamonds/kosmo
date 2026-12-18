@@ -3879,6 +3879,32 @@ The human fitted `U28` (MAX7219) with `C22`, `C23` and `R25`, plus `U14` (a 3-di
 
 ⚠️⚠️ **THIS KILLS BCD DECODE MODE FOR THESE CHIPS, AND THE STEP-SETTINGS INVENTORY TABLE ABOVE STILL SPECIFIES IT.** Decode mode renders the chip's own font onto the `SEG` lines as the datasheet names them, so a permuted display shows a scrambled numeral, and **no register setting corrects it**. The sketch therefore runs no-decode with raw segment bytes and its own font. ⚠️ **`U28` is one of six display chips and carries 2 of the 15 windows. The other 13 are unmeasured, and the cause is the human's rework, so each chip may carry its own permutations.** Firmware consequences and the worst case of 15 maps: `docs/16-channel-sequencer.md` → "The 7-segment displays need a SOFTWARE font and a PER-DISPLAY segment map".
 
+#### ✅ DECIDED by the human, 2026-12-18 — the maps generalise by DISPLAY TYPE, so only the 4-digit window needs testing
+
+The human ratified this reading: **every 3-digit window wires like `U14`, and every 2-digit window wires like `U19`.** The rework used one method for each display type, so the two measured maps cover **13 of the 15 windows** — 8 three-digit plus 5 two-digit. ⚠️ **This is a decision, not a measurement.** It is cheap to check and expensive to assume wrongly, so confirm it on the first window of each type that gets fitted.
+
+The human's reason for stopping the bench work here, recorded because it explains the sequencing: *"I just didn't want to spend the time and components if the board was unresolvable."* The board is resolvable, so the remaining parts can now be fitted.
+
+**That leaves the two 4-digit windows, `ENV` and `TRIGGER`.** One test covers both: `U31` driving `U15`.
+
+| Fact | Value | Source |
+|---|---|---|
+| Cascade order | `U5` → `U28` → `U30` → `U29` → `U31` → `U32` | rev2 netlist, pad 1 and pad 24 of each chip |
+| `U31` position | chip **5 of 6**, DIN from `U29` pad 24 | rev2 netlist |
+| `U31` digit lines used | **7, not 8** — `DIG_7` (chip pin 8) is unconnected by design | rev2 netlist |
+| `/5_DIG_0`, `_1`, `_2` | **`U25`**, a 3-digit display | rev2 netlist |
+| `/5_DIG_3`, `_4`, `_5`, `_6` | **`U15`**, the 4-digit display | rev2 netlist |
+| `U15` digit commons | `en1`=`DIG_3`, `en2`=`DIG_4`, `en3`=`DIG_5`, `en4`=`DIG_6` | rev2 netlist, pads 12, 9, 8, 6 |
+| `R28` (`U31` ISET) | **33 kΩ**, same as `R25` | rev2 schematic |
+
+🔑 **`U31` needs the same bypass wire `U28` got** — a wire from `J14` pad 5 straight to `U31` chip pin 1, because its DIN otherwise waits on four chips that are not fitted.
+
+✅ **`en4` IS WIRED on rev2** — `U15` pad 6 → `/5_DIG_6`. That confirms [open item 6](#open-items) survived into this board. Worth stating, because the `4_digit` symbol was once a copy of the `3_digit` one with no `en4` pin, and the library copy may still be the stale version.
+
+🔑 **Fitting `U31` tests the human's assumption for free.** `U25` is a **3-digit** window on the same chip. If it renders correctly with `U14`'s map, the 3-digit generalisation is measured rather than assumed. ⚠️ A 2-digit window on another chip would still be assumed.
+
+⚠️ **`U31`'s two decoupling caps are NOT identified.** `C7` (10 µF) and `C8` (100 nF) are its nearest of each value, at 11.5 mm and 11.2 mm, and they form a consecutive pair like the `C22`/`C23` the human named for `U28`. ⚠️⚠️ **But the same proximity method run on `U28` returns `C22` and `C17`, not `C23`** — and `C23` comes out nearest to `U29`. Every distance falls between 10 and 13 mm because the caps sit in a uniform row, so **proximity does not decide this**. ❓ Either `C17` is `U28`'s 100 nF and `C23` was a slip, or the method is not usable here. **Read the silk beside `U31` on the board. Do not take a cap designator from this doc.**
+
 **Scan limit starts at 8 digits, not 5.** A re-attached digit may now sit on any register, including `/2_DIG_5` to `/2_DIG_7`, and a digit outside the scan limit never lights at all. Eight digits costs a little brightness and scans `U20`'s lines, which are not fitted. `k` drops it to 5.
 
 **Current.** `R25` is **33 kΩ**, the same value as the fins, so each segment takes about 22.5 mA. One digit lights at a time, so all segments on is about **180 mA** at full intensity. The sketch starts at intensity `0x04` to hold the average near 50 mA, and `-` clamps at `0x01` because `0x00` reads as dead. ⚠️ **`DISPTEST` ignores the intensity register**, so `t` draws the full current from the Arduino's 5 V pin. ❓ **None of these figures is measured on this board.**
