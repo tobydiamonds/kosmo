@@ -3591,7 +3591,7 @@ One flat board mounted directly behind the panel's bottom section. **There are n
 |------|-----|-------|
 | Rotary encoders with push switch | 12 | **EC11**, 5-pin, 20 mm D-shaft. Board-mounted |
 | 7-segment displays | 15 windows, 42 digits | Board-mounted behind the panel windows |
-| MAX7219 | 6 | 48 digit capacity for 42 digits, BCD decode mode |
+| MAX7219 | 6 | 48 digit capacity for 42 digits. ⚠️⚠️ **"BCD decode mode" IS SUPERSEDED — the displays as built have permuted segment pins, so decode mode renders scrambled numerals. Use no-decode with a software font. See [the U28 bring-up](#bring-up--the-u28-display-count-test-2026-12-18)** |
 | 74HC165 | 5 | 40 inputs for 36 signals. **Two chains: U6–U8 = 24 quadrature (own bus, 5–10 kHz); U9–U10 = 12 push switches (button bus, ~200 Hz)** |
 | Resistor array, 8 × 4.7 kΩ bussed | 5 | Pull-ups — one array per '165, same part as the fins |
 
@@ -3825,6 +3825,65 @@ The clock tap divides cleanly because a 74HCT14 output is a strong, predictable 
 ✅ **Net naming — resolved.** There are **two** '165 data returns, not three, and the schematic keeps them apart: `/165_QH` (the 22-chip chain, `J1.14` → Teensy 3) and `/165_ENC_QH` (quadrature, `J16.12` → Teensy 1). The per-hop links between slots are auto-named `Net-(Jn-Pin_14)`, so there is no name that could collide. The earlier worry — sheet-scoped `165_QH` labels merging when promoted to globals — does not arise, because only the last hop carries a global label.
 
 The earlier three-nets-on-one-bus hazard is gone with it. `U9`–`U10` sit on the button bus and genuinely do share `/165_SH/LD` and `/165_CLK` with the fins, but they no longer have a private return to keep separate — their data leaves on `J14.14` and joins the fin cascade, so on that bus exactly two nets merge deliberately and every data hop is point-to-point. The only merge rule left to respect in layout: never bus pins 7, 14 or 18 of the fin slots.
+
+### Bring-up — the U28 display count test *(2026-12-18)*
+
+✅✅ **Status: VALIDATED ON HARDWARE 2026-12-18 — the human reports "both 7-segments are counting in base 10 symbols".** `U28`, `U14` and `U19` all work.
+
+The human fitted `U28` (MAX7219) with `C22`, `C23` and `R25`, plus `U14` (a 3-digit display) and `U19` (a 2-digit display), on the **rev2** step-settings board. The test target is a count: `U14` shows 000 to 999 and `U19` shows 00 to 99. Sketch: `kosmo 16 channel sequencer/tests/step_settings_7seg_test/`. It compiles for an Arduino Uno at FLASH **8,704** / RAM **354**.
+
+**The wiring as reported by the human, 2026-12-18:**
+
+| Arduino Uno pin | Step-settings pad | Net |
+|---|---|---|
+| 8 | `J14` pad 5 | `/MAX_DIN` |
+| 9 | `J14` pad 8 | `/MAX_LOAD` |
+| 10 | `J14` pad 7 | `/MAX_CLK` |
+
+5 V and ground come from the Arduino.
+
+🔑 **`U28` IS CHIP 1 ONLY BECAUSE OF A PATCH WIRE.** In the rev2 netlist `J14` pad 5 (`/MAX_DIN`) reaches **`U5` chip pin 1**, and `U5` chip pin 24 (`DOUT`) reaches `U28` chip pin 1 on net `Net-(U28-DIN)`. So the design order is `U5` first, `U28` second. The human ran a wire straight from `J14` pad 5 to `U28` chip pin 1, which bypasses `U5`. ⚠️ **One frame of two bytes therefore addresses `U28`. If `U5` is ever fitted, that wire must come out and the frame must grow to four bytes** — and the row-board rule applies here too: a short frame feeds a far chip misaligned fragments rather than leaving it idle.
+
+**The design digit mapping, read from the rev2 `.kicad_pcb` footprint pads:**
+
+| Display | Pad | Pin function | Net |
+|---|---|---|---|
+| `U14` | 12 | `en1` | `/2_DIG_0` |
+| `U14` | 9 | `en2` | `/2_DIG_1` |
+| `U14` | 8 | `en3` | `/2_DIG_2` |
+| `U19` | 9 | `en1` | `/2_DIG_3` |
+| `U19` | 6 | `en2` | `/2_DIG_4` |
+
+`U20`, a third 3-digit display, takes `/2_DIG_5`, `/2_DIG_6` and `/2_DIG_7`. All three displays share one set of segment lines, which a MAX7219 requires.
+
+✅ **The digit mapping above is confirmed as built.** The sketch counted correctly with `digitReg` left at the design values, so `U14` sits on digit registers 0, 1 and 2, and `U19` on 3 and 4. ❓ **The `d0` to `d7` walk was NOT run.** The order is accepted because the count reads correctly from left to right, which a wrong order would break. So **which three registers are unused is an inference, not a measurement.**
+
+⚠️⚠️ **THE SEGMENT MAPPING WAS NOT AS DESIGNED, AND THE TWO DISPLAYS DO NOT SHARE ONE MAP.** The human re-attached the displays by a different method and reported: *"digits are digits and segments are attached to segments"*, but not which was which. The `s0` to `s7` holds measured it on 2026-12-18. With A=top, B=top-right, C=bottom-right, D=bottom, E=bottom-left, F=top-left, G=middle:
+
+| Segment | `U14` data bit | `U19` data bit |
+|---|---|---|
+| A top | 4 | 0 |
+| B top-right | 0 | 7 |
+| C bottom-right | 1 | 6 |
+| D bottom | 5 | 1 |
+| E bottom-left | 6 | 5 |
+| F top-left | 3 | 4 |
+| G middle | 2 | 3 |
+| DP dot | 7 | 2 |
+
+🔑🔑 **ONE CHIP, ONE SHARED SEG BUS, TWO DIFFERENT MAPS.** The eight `SEG` lines reach every display on the chip, but **each display has its segment pins on different lines of that bus**. A single map cannot serve both, which is why the sketch now carries `segBit[2][7]` and a `posGroup[5]` table that names the display holding each digit position.
+
+✅ **Both columns are a complete permutation of all eight bits, with no bar repeated and none missing, so every segment line on both displays is good** — no bridge and no open joint. That is the positive reading of a clean walk, and it is worth more than "it counts".
+
+🔑 **How to measure the next window.** Send `s0`, look, write down the bar, then `s1` up to `s7`. A hold lights that bit on every digit at once, so the bar's shape is unmistakable. A bar that lights on **two** bit numbers means two segment lines are bridged. A bar that never lights on any of the eight means that line is open. Then send `m 14 <seven bits>` or `m 19 <seven bits>` — the command names the display first and refuses a list that puts two segments on one bit. Digit order uses `d0` to `d7` and `o <five registers>`.
+
+⚠️⚠️ **THIS KILLS BCD DECODE MODE FOR THESE CHIPS, AND THE STEP-SETTINGS INVENTORY TABLE ABOVE STILL SPECIFIES IT.** Decode mode renders the chip's own font onto the `SEG` lines as the datasheet names them, so a permuted display shows a scrambled numeral, and **no register setting corrects it**. The sketch therefore runs no-decode with raw segment bytes and its own font. ⚠️ **`U28` is one of six display chips and carries 2 of the 15 windows. The other 13 are unmeasured, and the cause is the human's rework, so each chip may carry its own permutations.** Firmware consequences and the worst case of 15 maps: `docs/16-channel-sequencer.md` → "The 7-segment displays need a SOFTWARE font and a PER-DISPLAY segment map".
+
+**Scan limit starts at 8 digits, not 5.** A re-attached digit may now sit on any register, including `/2_DIG_5` to `/2_DIG_7`, and a digit outside the scan limit never lights at all. Eight digits costs a little brightness and scans `U20`'s lines, which are not fitted. `k` drops it to 5.
+
+**Current.** `R25` is **33 kΩ**, the same value as the fins, so each segment takes about 22.5 mA. One digit lights at a time, so all segments on is about **180 mA** at full intensity. The sketch starts at intensity `0x04` to hold the average near 50 mA, and `-` clamps at `0x01` because `0x00` reads as dead. ⚠️ **`DISPTEST` ignores the intensity register**, so `t` draws the full current from the Arduino's 5 V pin. ❓ **None of these figures is measured on this board.**
+
+⚠️⚠️ **THE CONNECTOR PIN NUMBERS IN [Connector pinout — step settings](#connector-pinout--step-settings-20-pin-210) DO NOT MATCH THE PAD NUMBERS ON THE REV2 BOARD, AND THE CONTRADICTION IS NOT RESOLVED.** That table numbers 1 to 10 down one side and 20 back to 11 up the other, which it calls `Counter_Clockwise`. The rev2 `J14` carries `Connector_PinHeader_2.54mm:PinHeader_2x10_P2.54mm_Vertical`, which numbers pads **1 and 2 across, then 3 and 4 across**. The two conventions agree on the physical position of every signal — the doc's third pair is `MAX_DIN` / `MAX_DOUT` and so is the board's third pair — but they **disagree on every pin number above 2**. The doc calls `MAX_DIN` pin 3; the board calls it pad 5. 🔑 **The human read pads 5, 7 and 8 off the board, which is the artifact, so those numbers are the facts.** ❓ Whether the doc table should be renumbered, or the footprint changed, is the human's call. **Until it is settled, give a pad number with its source every time.**
 
 ---
 

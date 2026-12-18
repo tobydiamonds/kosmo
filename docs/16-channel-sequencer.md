@@ -2679,6 +2679,39 @@ playheads of a drum step now cost six frames for the whole pass, not up to 48.
    during an edit session? The code ends the session and keeps the steps. A true discard needs
    a 2,056-byte snapshot for each channel in Edit mode.
 
+### ⚠️⚠️ The 7-segment displays need a SOFTWARE font and a PER-DISPLAY segment map — BCD decode mode is unusable as built *(measured 2026-12-18)*
+
+✅ **Measured on the rev2 step-settings board, and the count is validated on hardware by the human.** `U28` drives `U14` (3 digits) and `U19` (2 digits). The test sketch is `kosmo 16 channel sequencer/tests/step_settings_7seg_test/`. Full bench narrative, the wiring and the digit map: `docs/16-channel-sequencer-hardware.md` → [Bring-up — the U28 display count test](16-channel-sequencer-hardware.md).
+
+🔑🔑 **THE TWO DISPLAYS ON ONE CHIP DO NOT SHARE A SEGMENT MAP.** The MAX7219's eight `SEG` lines are one shared bus, so each line reaches every display on that chip — but **each display has its segment pins on DIFFERENT lines of that bus**. The measured result, with A=top, B=top-right, C=bottom-right, D=bottom, E=bottom-left, F=top-left, G=middle:
+
+| Segment | `U14` data bit | `U19` data bit |
+|---|---|---|
+| A top | 4 | 0 |
+| B top-right | 0 | 7 |
+| C bottom-right | 1 | 6 |
+| D bottom | 5 | 1 |
+| E bottom-left | 6 | 5 |
+| F top-left | 3 | 4 |
+| G middle | 2 | 3 |
+| DP dot | 7 | 2 |
+
+✅ Both columns are a complete permutation of all eight bits, with no bar repeated and none missing, so **every segment line on both displays is good** — no bridge and no open joint.
+
+⚠️⚠️ **THIS BREAKS THE "BCD decode mode" ENTRY IN THE HARDWARE DOC'S STEP-SETTINGS INVENTORY.** Decode mode renders the chip's own font onto the `SEG` lines as the datasheet names them. With the segment pins permuted, that font arrives scrambled, and **no register setting can correct it**. So the firmware must:
+
+1. Run these chips in **no-decode mode** and write raw segment bytes.
+2. Carry its **own numeral and letter font**, indexed by logical segment A to G.
+3. Hold a **segment map for each display**, not one map for each chip, and compose the byte through that map.
+
+🔑 **This also removes the decode-mode argument against the renderable-alphabet problem.** A software font is needed anyway, so the [eight scale codes that a 7-segment digit cannot form](#-eight-of-the-fourteen-display-codes-cannot-be-rendered-on-a-7-segment-digit) are unaffected either way — that problem is the digit's geometry, not the chip's font.
+
+⚠️ **The scale of the work is not yet known.** `U28` is one of six display MAX7219s and it carries 2 of the 15 windows. ❓ **Nobody has measured the other 13 windows**, and the cause of the permutation is the human's rework of how the displays attach, so **the other five chips may each carry their own permutations.** Worst case the firmware holds **15 segment maps**. Measure each window with the `s0` to `s7` holds in the test sketch before writing any display code.
+
+⚠️ **The digit map, by contrast, came out as the design draws it** — `U14` on digit registers 0, 1 and 2, `U19` on 3 and 4. ❓ **The `d0` to `d7` walk was not run.** The order is accepted because the count reads correctly left to right, which a wrong order would break. So **which three registers are unused is confirmed by inference, not by measurement.**
+
+🔑 **Scan limit.** The test sketch scans **8 digits** so that a digit on any register still lights. ⚠️ That is a bring-up choice, not the firmware's. Open item [`SCANLIMIT`](#open-questions) still asks for `0x05` on the **row boards**, where only `DIG_0` to `DIG_5` are wired. The display chips are a separate decision: `U28` needs 5 digits (`0x04`) as fitted, and 8 (`0x07`) once `U20` arrives. ❓ **Not decided.**
+
 ---
 ## Decisions Made
 
