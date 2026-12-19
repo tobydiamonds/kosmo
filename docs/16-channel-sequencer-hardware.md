@@ -1853,7 +1853,10 @@ absence of evidence for signalling. Run both levers and read them together:
 4. ⚠️ **Are the decoupling caps actually fitted on all ten fins?** This document asks for **10 µF +
    100 nF per MAX7219, close to pin 19 — ten sets** ([Decoupling](#decoupling)). A missing bulk cap is
    *"collapses under the DIG drivers' ~180 mA pulses"* with no bad joint required. ❓ Not verified on
-   any fin; ten hand-built boards.
+   any fin; ten hand-built boards. ✅ **Fitting STARTED 2026-12-19 with 33 µF in place of the 10 µF**
+   — approved, and the substitution is sound. ❓ **The fin COUNT and the 100 nF placement were asked
+   and not answered, so this item does NOT close.** See
+   [33 µF substitutes for the 10 µF](#-33-µf-substitutes-for-the-10-µf--approved-and-fitted-2026-12-19).
 5. ❓ **Which 4 A PSU is this?** ⚠️ The budget table records the Goobay hub as contributing **0 A to
    the Kosmo rail** *because* it has **its own 5 V 4 A PSU** — that was the entire point of the
    2026-10-11 decision. **If the fin rail is now taken from that same brick, the decision has been
@@ -3468,6 +3471,29 @@ The one use that would justify the pin — freezing one chain while fast-clockin
 - Each MAX7219 wants **10 µF + 100 nF** close to V+ (pin 19), per the datasheet. Ten sets across the fins.
 - Each 74HC165 wants **100 nF** from pin 16 to pin 8, close to the package. Twenty across the fins.
 
+#### ✅ 33 µF SUBSTITUTES FOR THE 10 µF — approved and fitted *(2026-12-19)*
+
+The human ran out of 10 µF parts and asked whether 33 µF would serve. **It does.** `C1` is a local reservoir, and the datasheet gives 10 µF as a **minimum**, not a maximum. More charge supplies the 180 mA `DIG` pulses better. The part has no resonance or stability role to break.
+
+The human fitted **33 µF at 16 V**, with the 100 nF, and reports the orientation is correct. ✅ **The polarity reading agrees with the artifact:** the row-board `.kicad_pcb` gives `C1` pad 1 on net `+5V` and pad 2 on `GND`, and pad 1 is the roundrect pad while pad 2 is the round one. So the negative stripe goes to the **round** pad.
+
+| Fact | Value | Source |
+|---|---|---|
+| `C1` footprint | `Capacitor_THT:CP_Radial_D6.3mm_P2.50mm` | row-board `.kicad_pcb` |
+| `C1` pad 1 / pad 2 | `+5V` / `GND` | row-board `.kicad_pcb` |
+| `C1` to chip pin 19 | between about **14 mm and 29 mm** | placement, see the hedge below |
+| `C2`, the nearest 100 nF, to chip pin 19 | between about **23 mm and 38 mm** | placement, see the hedge below |
+
+🔑🔑 **THE 100 nF ON THE ROW BOARD IS NOT A PIN-19 DECOUPLER.** `U1` sits at X 265, Y 145.5 with pad 19 offset 7.62 mm from the package centre. `C1` sits at X 243.5, Y 143.5 and `C2` at X 234.5, Y 142.38. So the nearest ceramic is **further from the pin than the electrolytic is**. ⚠️ The distances above are given as a **range, not a number**, because the rotation transform would be my own coordinate arithmetic, and a claim must not rest on that alone. The range does not depend on the rotation, because pad 19 lies 7.62 mm from the centre in some direction. **A 100 nF fitted at the chip leg is therefore an improvement on the layout, not a like-for-like replacement.**
+
+⚠️⚠️ **A BIGGER RESERVOIR CAN MASK A RESISTIVE PIN 19 JOINT, WHICH IS THIS RIG'S DOMINANT FAULT MODE, 4 FOR 4.** The capacitor supplies the pulse current from the board side of the joint, so a bad joint shows **less** voltage drop under the `DIG` pulses and reads cleaner. ❓ **This is an inference from the circuit. It is NOT measured on this rig.** The capacitor does not change the DC path, so a starved rail still shows in the **supply current** and in the drop across the joint itself. **Take the millivolt reading at the leg, under an all-white load, as before.**
+
+⚠️ **Inrush rises.** Ten fins at 33 µF is 330 µF of new bulk, against 100 µF before. See [Inrush picks the fuse](#️-inrush-picks-the-fuse-not-the-4-a-figure), whose ~160 µF figure for sixteen chips becomes **~530 µF** if every chip gets 33 µF. The slow-blow recommendation already covers this.
+
+❓ **TWO THINGS ARE NOT RECORDED AND THE HUMAN WAS ASKED:** how many fins got the 33 µF, and whether the 100 nF went **at the chip leg** or in the **`C2` footprint**. Those answer whether [open item 4](#open-items) is now closed for some fins or all ten. **Do not read this entry as "the decoupling is fitted on ten fins."**
+
+🔑 **Validate the fitted fins, and `g` comes first.** `initChip()` runs **once**, 200 ms after boot, so a fin re-powered without a Teensy reset stays in shutdown for ever and reads as dark. Press `g`, then `e`, then `a`, and watch **10 minutes or more** — the 60-second standard has produced a false pass on this rig three times. Read the **supply current** before and after, because that is the number this work should move.
+
 ---
 
 ## Master + Bus Board
@@ -3591,7 +3617,7 @@ One flat board mounted directly behind the panel's bottom section. **There are n
 |------|-----|-------|
 | Rotary encoders with push switch | 12 | **EC11**, 5-pin, 20 mm D-shaft. Board-mounted |
 | 7-segment displays | 15 windows, 42 digits | Board-mounted behind the panel windows |
-| MAX7219 | 6 | 48 digit capacity for 42 digits. ⚠️⚠️ **"BCD decode mode" IS SUPERSEDED — the displays as built have permuted segment pins, so decode mode renders scrambled numerals. Use no-decode with a software font. See [the U28 bring-up](#bring-up--the-u28-display-count-test-2026-12-18)** |
+| MAX7219 | 6 | 48 digit capacity for 42 digits. ⚠️⚠️ **"BCD decode mode" IS SUPERSEDED — the displays as built have permuted segment pins, so decode mode renders scrambled numerals. Use no-decode with a software font. See [the U28 bring-up](#bring-up--the-u28-display-count-test-2026-12-18) and [the U31 bring-up](#bring-up--the-u31-and-u15-4-digit-count-test-2026-12-19)** |
 | 74HC165 | 5 | 40 inputs for 36 signals. **Two chains: U6–U8 = 24 quadrature (own bus, 5–10 kHz); U9–U10 = 12 push switches (button bus, ~200 Hz)** |
 | Resistor array, 8 × 4.7 kΩ bussed | 5 | Pull-ups — one array per '165, same part as the fins |
 
@@ -3897,7 +3923,9 @@ The human's reason for stopping the bench work here, recorded because it explain
 | `U15` digit commons | `en1`=`DIG_3`, `en2`=`DIG_4`, `en3`=`DIG_5`, `en4`=`DIG_6` | rev2 netlist, pads 12, 9, 8, 6 |
 | `R28` (`U31` ISET) | **33 kΩ**, same as `R25` | rev2 schematic |
 
-🔑 **`U31` needs the same bypass wire `U28` got** — a wire from `J14` pad 5 straight to `U31` chip pin 1, because its DIN otherwise waits on four chips that are not fitted.
+⚠️⚠️ **THE `U15` DIGIT-COMMON ROW ABOVE IS A NET LIST, NOT AN ORDER, AND READING IT AS AN ORDER WAS WRONG.** Left to right the registers are **6, 3, 4, 5**, measured on the bench 2026-12-19. See [the U31 bring-up](#bring-up--the-u31-and-u15-4-digit-count-test-2026-12-19).
+
+⚠️ **SUPERSEDED — `U31` did NOT get a bypass wire from `J14` pad 5.** The human wired **`U28` chip pin 24 (DOUT) to `U31` chip pin 1 (DIN)** instead, which makes a **two-chip chain** of the two fitted chips rather than a second one-chip rig. That is the better move: it exercises the cascade as well as the display. The original advice is kept here only so the change is visible.
 
 ✅ **`en4` IS WIRED on rev2** — `U15` pad 6 → `/5_DIG_6`. That confirms [open item 6](#open-items) survived into this board. Worth stating, because the `4_digit` symbol was once a copy of the `3_digit` one with no `en4` pin, and the library copy may still be the stale version.
 
@@ -3910,6 +3938,65 @@ The human's reason for stopping the bench work here, recorded because it explain
 **Current.** `R25` is **33 kΩ**, the same value as the fins, so each segment takes about 22.5 mA. One digit lights at a time, so all segments on is about **180 mA** at full intensity. The sketch starts at intensity `0x04` to hold the average near 50 mA, and `-` clamps at `0x01` because `0x00` reads as dead. ⚠️ **`DISPTEST` ignores the intensity register**, so `t` draws the full current from the Arduino's 5 V pin. ❓ **None of these figures is measured on this board.**
 
 ⚠️⚠️ **THE CONNECTOR PIN NUMBERS IN [Connector pinout — step settings](#connector-pinout--step-settings-20-pin-210) DO NOT MATCH THE PAD NUMBERS ON THE REV2 BOARD, AND THE CONTRADICTION IS NOT RESOLVED.** That table numbers 1 to 10 down one side and 20 back to 11 up the other, which it calls `Counter_Clockwise`. The rev2 `J14` carries `Connector_PinHeader_2.54mm:PinHeader_2x10_P2.54mm_Vertical`, which numbers pads **1 and 2 across, then 3 and 4 across**. The two conventions agree on the physical position of every signal — the doc's third pair is `MAX_DIN` / `MAX_DOUT` and so is the board's third pair — but they **disagree on every pin number above 2**. The doc calls `MAX_DIN` pin 3; the board calls it pad 5. 🔑 **The human read pads 5, 7 and 8 off the board, which is the artifact, so those numbers are the facts.** ❓ Whether the doc table should be renumbered, or the footprint changed, is the human's call. **Until it is settled, give a pad number with its source every time.**
+
+### Bring-up — the U31 and U15 4-digit count test *(2026-12-19)*
+
+✅✅ **Status: VALIDATED ON HARDWARE 2026-12-19 — the human reports "now it is correct".** `U15` counts 0000 to 9999 beside `U14` at 000 to 999 and `U19` at 00 to 99, all from one counter. **Both 4-digit windows, `ENV` and `TRIGGER`, are now covered by a measured map.**
+
+The human fitted `U31` and `U15` on the rev2 step-settings board and joined the two fitted chips into a chain. Sketch: `kosmo 16 channel sequencer/tests/step_settings_7seg_test/`. It compiles for an Arduino Uno at FLASH **10,244** / RAM **414**.
+
+**The chain as built for the test.** Two chips, not one and not six.
+
+| Link | Detail |
+|---|---|
+| Arduino pin 8 → `U28` chip pin 1 | the 2026-12-18 patch wire, which bypasses `U5` |
+| `U28` chip pin 24 (DOUT) → `U31` chip pin 1 (DIN) | **a temporary solder wire, easy to remove**, the human's own description |
+| Arduino pins 9 and 10 | `/MAX_LOAD` and `/MAX_CLK`, parallel to both chips |
+
+🔑 **The frame is four bytes and the FAR chip takes the FIRST word.** `U31`'s word goes out first and `U28`'s last. The chip not being addressed gets a no-op. This is the same rule as the fins' `SendToMaxChainPerChip()`, which sends index 9 first and index 0 last.
+
+⚠️ **The temporary wire puts a SECOND DRIVER on `U31` chip pin 1.** `U29` chip pin 24 already drives that net in copper, because the design chain is `U5` → `U28` → `U30` → `U29` → `U31` → `U32`. The arrangement is safe only while `U29` and `U30` are out of their sockets. ✅ The chain works, so nothing is fighting hard enough to break a frame. ❓ **That is NOT proof that `U29` is out — it was asked and not answered.** Remove the wire before `U29` or `U30` goes in.
+
+#### 🔑🔑 The `U15` digit order is 6, 3, 4, 5 — and the first reading was WRONG
+
+| `U15` pad | net | `U31` chip pin | physical position |
+|---|---|---|---|
+| 6 | `/5_DIG_6` | 5 | **leftmost** |
+| 12 | `/5_DIG_3` | 7 | second |
+| 9 | `/5_DIG_4` | 3 | third |
+| 8 | `/5_DIG_5` | 10 | **rightmost** |
+
+The netlist part of that table is sound. **The wrong step was the ORDER.** The first version read the four pads against the standard 12-pin 4-digit pinout, in which pad 12 is digit 1 and pad 6 is digit 4, and called the order 3, 4, 5, 6.
+
+🔑🔑 **THE TRAP, AND IT IS REUSABLE: EVERY SEGMENT PAD OF `U15` DOES MATCH THAT STANDARD PINOUT, AND THAT AGREEMENT IS WHAT MADE THE DIGIT ORDER LOOK PROVEN. IT PROVES NOTHING ABOUT THE DIGIT ORDER.** The human re-attached the displays by hand, so the digit commons carry their own scramble, independent of the segment pins. **A consistent reading of one group of pins does not carry over to another group on the same part.**
+
+🔑 **How the order was recovered from one sentence, with no extra bench work.** The human reported the count one place rotated. The wanted digits are T, H, Te and U, and the firmware sent them to registers 3, 4, 5 and 6. A left rotation of the shown number means the display read U, T, H, Te from left to right, so the slots carry registers 6, 3, 4, 5. ⚠️ A scramble of 6, 3, 4, 5 is **not** a reversal of 3, 4, 5, 6, which is a second sign of hand wiring rather than of a different part.
+
+🔑 **The one-glance check, for the next display:** watch which physical digit changes fastest. The units changes on every step, so the **rightmost** digit must be the fastest. Anything else means the order is wrong. `D` settles it outright — it lights one register at a time and names its chip and register, so four presses give the true order.
+
+#### ✅ The `U15` segment map is CONFIRMED, and it equals `U14`'s
+
+```
+U15 segBit, order A B C D E F G:  { 4, 0, 1, 5, 6, 3, 2 }
+```
+
+The human predicted this before the test — *"I think the segment map of the 4 digit segment is similar to the 3 digit segment"* — and the bench bore it out.
+
+🔑 **The proof is the SHAPE of the fault that remained.** Only the digit order was wrong, and **every numeral read correctly**. The numerals 0 to 9 light all seven segments between them, so a correct numeral on every digit exercises every one of the seven bits. **A wrong segment map gives broken bars, not a rotation.**
+
+⚠️ `U15` sits on a **different chip** from `U14`, so the two segment buses are physically separate and nothing guaranteed the match.
+
+❓ **NOT PROVEN: bit 7, the decimal point.** The sketch never lights it on `U15`.
+
+❓ **`U25` WAS NOT FITTED, so the free test of the 3-digit generalisation did not happen.** `U25` is the 3-digit window on this same chip. That check is still owed.
+
+#### What this settles for the firmware
+
+With `U14`, `U19` and `U15` all measured, **all three display types now have a map**, and the [decided reading](#-decided-by-the-human-2026-12-18--the-maps-generalise-by-display-type-so-only-the-4-digit-window-needs-testing) covers all 15 windows. ⚠️ That reading is still **a decision, not a measurement**, for every window except these three. Confirm it on the first window of each type as it is fitted.
+
+**Scan limit.** `U15` uses register **6**, so the limit must cover **seven** digits. `k` now cycles 8, then 7, then 5 digits, and the sketch prints a warning when the limit hides registers 5 and 6. ⚠️ The old two-way toggle dropped straight to 5 digits and would have killed two `U15` digits with no warning.
+
+**Current.** `R25` and `R28` are both 33 kΩ, so each chip gives about 22.5 mA per segment. One digit of each chip lights at a time, so the all-segments peak is about **180 mA per chip** and about **360 mA for the pair**. The sketch holds intensity `0x04` for an average near 100 mA. ❓ **Not measured on this board.**
 
 ---
 
@@ -4846,6 +4933,8 @@ A 500 mA LDO is ample. Dissipation is (5 − 3.3) × 0.16 = **0.27 W** worst cas
 ### ⚠️ Inrush picks the fuse, not the 4 A figure
 
 Sixteen MAX7219s at 10 µF + 100 nF each is ~160 µF, plus the Teensy's `C33` = 100 µF on VHST, plus hub bulk — call it **400–500 µF**. Connecting that to a 40 A bus with no series impedance is a large, brief, essentially unlimited spike.
+
+⚠️ **The fins are being fitted with 33 µF, not 10 µF** (2026-12-19, and the substitution is approved). Sixteen chips at 33 µF is **~530 µF**, so the total goes to roughly **800–900 µF**. The slow-blow recommendation below already covers this, but the figure above is now a floor, not the number. See [33 µF substitutes for the 10 µF](#-33-µf-substitutes-for-the-10-µf--approved-and-fitted-2026-12-19).
 
 **Use a slow-blow (T) fuse, ~5 A** — a fast-blow part sized for the steady-state load will nuisance-trip at power-on. Consider soft-start or an inrush limiter if the module is hot-plugged onto a live bus rather than powered up with the rest of the system.
 
