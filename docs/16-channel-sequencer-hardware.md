@@ -3998,6 +3998,385 @@ With `U14`, `U19` and `U15` all measured, **all three display types now have a m
 
 **Current.** `R25` and `R28` are both 33 kΩ, so each chip gives about 22.5 mA per segment. One digit of each chip lights at a time, so the all-segments peak is about **180 mA per chip** and about **360 mA for the pair**. The sketch holds intensity `0x04` for an average near 100 mA. ❓ **Not measured on this board.**
 
+**SUPERSEDED on 2026-12-23.** All six chips are now fitted and all six ISET resistors are 33 kOhm, so the figures above describe a rig that no longer exists. See the six-chip entry below.
+
+
+### Bring-up — all six chips and thirteen of fifteen windows *(2026-12-23)*
+
+⚠️ **Status: Executed — awaiting validation.** The sketch compiles and nothing has run on the bench.
+
+**The human fitted all six MAX7219 chips and every 7-segment display except `U26` and `U27`**, which wait on female sockets that are on order. The human also **removed the short cuts that made the two-chip rig**. So the chain now runs in copper from end to end.
+
+⚠️ **Reported by the human, NOT verified by the sketch:** that all six chips sit in their sockets, that both temporary wires are off, and that only `U26` and `U27` are missing. 🔑 **Confirm both wires are off before power-up** — the Arduino pin 8 wire fights `U5` chip pin 1 at the DIN end, and the `U28` chip pin 24 to `U31` chip pin 1 wire fights `U29` chip pin 24.
+
+#### 🔑🔑 The net prefix is NOT the chain position, and reading it as one is a trap
+
+| Chain position | Chip | Digit net prefix |
+|---|---|---|
+| 1 | `U5` | `/1_DIG_` |
+| 2 | `U28` | `/2_DIG_` |
+| 3 | **`U30`** | **`/4_DIG_`** |
+| 4 | **`U29`** | **`/3_DIG_`** |
+| 5 | `U31` | `/5_DIG_` |
+| 6 | `U32` | `/6_DIG_` |
+
+**The two middle chips swap between the two numbering systems.** The prefix is a schematic group number, not a chain index. Read from the rev2 `.kicad_pcb`, pad 1 and pad 24 of each chip. The sketch counts chain position only, and it prints both the position and the designator on every line.
+
+#### The fifteen windows, read from the rev2 netlist and schematic
+
+Each panel label comes from the rev2 schematic text, matched to its display symbol by position. Each digit register comes from the netlist, pad to net.
+
+| Chain | Chip | Window | Panel label | Digits | Registers, left to right |
+|---|---|---|---|---|---|
+| 1 | `U5` | `U13` | NOTE 1 | 2 | 0, 1 |
+| 1 | `U5` | `U16` | NOTE 2 | 2 | 2, 3 |
+| 1 | `U5` | `U17` | NOTE 3 | 2 | 4, 5 |
+| 1 | `U5` | `U18` | NOTE 4 | 2 | 6, 7 |
+| 2 | `U28` | `U14` | LENGTH | 3 | 0, 1, 2 |
+| 2 | `U28` | `U19` | VOLUME | 2 | 3, 4 |
+| 2 | `U28` | `U20` | CC1 PARAMETER | 3 | 5, 6, 7 |
+| 3 | `U30` | `U21` | CC1 VALUE | 3 | 0, 1, 2 |
+| 3 | `U30` | `U23` | CC2 VALUE | 3 | 3, 4, 5 |
+| 4 | `U29` | `U22` | CC2 PARAMETER | 3 | 0, 1, 2 |
+| 4 | `U29` | `U24` | CC3 PARAMETER | 3 | 3, 4, 5 |
+| 5 | `U31` | `U25` | CC3 VALUE | 3 | 0, 1, 2 |
+| 5 | `U31` | `U15` | **GATE** | 4 | **6, 3, 4, 5** |
+| 6 | `U32` | `U27` | PROGRAM | 3 | 0, 1, 2 |
+| 6 | `U32` | `U26` | **TRIGGER** | 4 | **6, 3, 4, 5** |
+
+✅✅ **RESOLVED 2026-12-23 — BOTH NAMES ARE REAL, AND THIS DOC WAS NOT STALE.** The fifteen labels above are the complete set of **display text** items on the sheet, and none reads `ENV`. But the **encoder nets** are `/ENV_A`, `/ENV_B` and `/ENV_BTN`, and `SW38` carries `/ENV_A` at x=377.4, y=314.5, beside `U15` at x=349.0, y=320.8 — the GATE window. **So ENV and GATE are one control, named twice on the same schematic.** `PC` and `PROGRAM` are the same case. ❓ **Which name the firmware should use is still the human's call** — `GATE` is what the operator reads. Detail: [the `'165` chain bring-up](#bring-up--both-165-chains-twelve-encoders-and-twelve-push-switches-2026-12-23).
+
+⚠️ **`U26` and `U27` are both on `U32`, so chain position 6 drives no display at all.** A dark position 6 is the expected result, not a fault. The chip still takes a word in every frame, because the frame length must match the chain.
+
+#### What is measured and what is assumed
+
+| Item | State | Source |
+|---|---|---|
+| 2-digit segment map `{ 0, 7, 6, 1, 5, 4, 3 }` | ✅ **measured** on VOLUME (`U19`) | bench 2026-12-18 |
+| 3-digit segment map `{ 4, 0, 1, 5, 6, 3, 2 }` | ✅ **measured** on LENGTH (`U14`) | bench 2026-12-18 |
+| 4-digit segment map, equals the 3-digit one | ✅ **confirmed** on GATE (`U15`) | bench 2026-12-19 |
+| GATE digit order 6, 3, 4, 5 | ✅ **measured** | bench 2026-12-19 |
+| Every other 2-digit window wires like VOLUME | ⚠️ **assumed** | the human's decision, 2026-12-18 |
+| Every other 3-digit window wires like LENGTH | ⚠️ **assumed** | the human's decision, 2026-12-18 |
+| TRIGGER takes the GATE digit order | ⚠️ **assumed**, and untestable until it is fitted | my reading, same copper structure |
+| 2-digit and 3-digit digit orders rise left to right | ✅ the two measured windows agree with the netlist | bench plus rev2 netlist |
+
+🔑 **The copper is not the suspect.** The netlist assigns the correct segment letter to the correct pad on every window, and each chip's SEG bus has the same topology. So any difference between two windows of the same type comes from the **rework**, not from the board.
+
+#### 🔑 One frame now carries one digit register for ALL SIX chips
+
+A frame is **twelve bytes**, and the chip furthest from the Arduino takes the first word. The sketch holds a frame buffer of six chips by eight registers and sends **eight frames** to paint everything, which costs **96 bytes**. The old sketch sent one whole frame for each digit it changed. At 42 digits that would cost 42 frames, or **504 bytes**, for the same picture.
+
+🔑 **This is the same fix that `UI::SetLedRGB()` needed on the fins**, for the same reason: there are only six digit registers to carry any number of changes.
+
+#### ⚠️⚠️ Current is the biggest change of the six-chip rig
+
+`R18`, `R25`, `R26`, `R27`, `R28` and `R29` are **all 33 kΩ**, read from the rev2 schematic. So each chip gives about 22.5 mA per segment, one chip takes about **180 mA** with all eight segments on, and **six chips take about 1.08 A** at full intensity.
+
+The intensity register sets a duty of (2n + 1) / 32. ✅ **The sketch starts at `0x04`, the value the two-chip rig used**, because the [column limit](#-only-one-column-lights-at-a-time--the-uno-cannot-supply-the-panel-the-humans-call-2026-12-23) holds the load down. Without that limit, six chips at `0x04` take about **300 mA**, close to the USB limit.
+
+⚠️⚠️ **`DISPTEST` ignores the intensity register, so `t` draws the full 1.08 A from the 5 V pin. A USB port cannot supply that.** The rail will sag, and **a MAX7219 below its power-on-reset voltage dumps its whole register file to defaults**, which reads as a dark or partial display and looks exactly like a solder fault. **Use an external 5 V supply for the display test.** `t` now prints this warning before it enables. ❓ **None of these figures is measured on this board.**
+
+#### The scan limit must cover EIGHT digits
+
+CC1 PARAMETER (`U20`) sits on registers 5, 6 and 7, and NOTE 4 (`U18`) sits on registers 6 and 7. A digit above the scan limit never lights at all. The sketch starts at `0x07` and `printScanWarning()` now **names every window the current limit hides**, instead of naming two fixed registers.
+
+
+#### ⚠️⚠️ ONLY ONE COLUMN LIGHTS AT A TIME — the Uno cannot supply the panel *(the human's call, 2026-12-23)*
+
+**The count mode and the identify mode light THREE windows and blank the other twelve.** Send `1` to `5` to pick a column. Send `0` to light the whole panel, which the sketch warns about. The sketch starts on **column 1**.
+
+🔑 **The five columns came out of the rev2 `.kicad_pcb` footprint positions, not out of a choice.** The fifteen displays sit at **five X values and three Y values**, which is exactly five columns of three.
+
+| Column | PCB X | Top | Middle | Bottom |
+|---|---|---|---|---|
+| 1 | ~49.7 | NOTE 1 (`U13`) | NOTE 2 (`U16`) | NOTE 3 (`U17`) |
+| 2 | ~140–145 | NOTE 4 (`U18`) | LENGTH (`U14`) | VOLUME (`U19`) |
+| 3 | ~224.5 | CC1 PARAMETER (`U20`) | CC2 PARAMETER (`U22`) | CC3 PARAMETER (`U24`) |
+| 4 | ~253.3 | CC1 VALUE (`U21`) | CC2 VALUE (`U23`) | CC3 VALUE (`U25`) |
+| 5 | ~349–353 | GATE (`U15`) | PROGRAM (`U27`) | TRIGGER (`U26`) |
+
+✅ **Every column holds a group that belongs together, which supports the reading.** Column 3 holds the three CC parameters and column 4 holds the three CC values, in order. A wrong clustering would not fall out this cleanly.
+
+⚠️⚠️ **THE COLUMN NUMBERS RUN BY RISING PCB X, AND NOTHING HERE PROVES THAT RISING X IS LEFT TO RIGHT ON THE FRONT PANEL.** The board may mount either way round, and the top-to-bottom order carries the same doubt because PCB Y rises downward. ❓ **Not established.** 🔑 **The sketch prints the three window NAMES on every column change, so one command settles it on the bench.** Renumber `WIN_COL` if the panel reads the other way.
+
+🔑 **A COLUMN DOES NOT MATCH A CHIP, and that matters before you read a current figure.** Column 1 sits wholly on `U5`. **Every other column spans two chips.** Column 5 sits on `U31` and `U32`, and `U32` drives nothing yet.
+
+| Column | Chips it reaches |
+|---|---|
+| 1 | `U5` only |
+| 2 | `U5`, `U28` |
+| 3 | `U28`, `U29` |
+| 4 | `U30`, `U31` |
+| 5 | `U31`, `U32` |
+
+#### Why the column limit saves current, and by how much
+
+A MAX7219 lights **one digit at a time** and steps through all eight digit positions. **A blanked digit draws nothing in its own slot.** So blanking twelve windows cuts the average in proportion to the digits it blanks. It also cuts the **peak**, because the peak counts the chips that light a digit at the same moment, and a column reaches **at most two chips instead of six**.
+
+🔑 **The chips free-run.** Each MAX7219 holds its own oscillator, so two chips can light a digit at the same instant. The peak figure assumes they do.
+
+The sketch now computes both figures from the digits that are **actually lit**, and counts a window that is not fitted as drawing nothing:
+
+```
+average mA = 180 x (2 x intensity + 1) / 32 x litDigits / (scanLimit + 1)
+peak mA    = 180 x (number of chips with any lit digit)
+```
+
+| What is lit | Lit digits | Chips | Average at `0x04` | Peak |
+|---|---|---|---|---|
+| Column 1 | 6 | 1 | ~37 mA | ~180 mA |
+| Column 3 | 9 | 2 | ~56 mA | ~360 mA |
+| Whole panel (`0`) | 35 | 5 | ~221 mA | ~900 mA |
+
+✅ **Intensity went back to `0x04`**, the value the two-chip rig used, because the column limit holds the load down. `i`, every column change and every intensity change print both figures, and the sketch warns when **more than two chips light at once**. ❓ **Still not measured on this board.**
+
+⚠️ **`DISPTEST` is unaffected by the column limit.** It lights every segment of every digit on every chip, so `t` still takes about **1.08 A**. The warning on `t` stands.
+
+#### ⚠️ The column limit creates a NEW false-fault source, and the sketch guards it
+
+**Twelve windows are blank by design.** That reads exactly like a dead display. Three guards:
+
+- `i` prints the column table with an `on` / `off` mark against every window.
+- **Item 0 of the dark-display order is now "CHECK THE COLUMN FIRST."**
+- `o` and `m` print a note when the window they just changed sits in a blanked column, so a working map change is not read as a dead window.
+
+🔑 **The diagnostic holds ignore the column and are safe on their own**: `d`, `D`, `s`, `S`, `c` and `y` each light at most one chip's worth of digits, or one bit across the chain. Only the two panel modes and `t` can load the rail.
+
+⚠️⚠️ **THE COLUMN LIMIT IS A PROPERTY OF THE UNO BRING-UP RIG, NOT OF THE MODULE.** The Uno feeds these six chips from its own 5 V pin over USB. **The built module feeds them from its own 4 A PSU through `J14`**, the same rail that already carries ~1.8 A for ten fins. So the firmware has no reason to inherit a column limit. ⚠️ **Do not carry this rule into the Teensy firmware** — ❓ but the whole-panel current has still never been measured, on either rig.
+#### New serial commands
+
+| Command | What it does |
+|---|---|
+| `1` to `5` | **light ONE front panel column of three windows**, and blank the other twelve. It prints the three window names, the chips the column reaches, and the current estimate. |
+| `0` | light the **whole panel**. ⚠️ The Uno may not supply it, and the sketch says so. |
+| `w` | **identify mode** — every window shows its own designator number. NOTE 1 reads `13`, LENGTH reads `014`, GATE reads `0015`. 🔑 **One look proves the chain order and the whole window map, with no counting to follow.** |
+| `c <n>` | hold chain position `n`, 1 to 6, every segment of every digit, and print the windows that must light |
+| `y <win>` | hold one window, every segment on — this names a window on the panel |
+| `x <win>` | mark a window fitted or not fitted |
+| `r` | reset every map to the built-in default |
+
+`o` and `m` now take a **window designator** first, so `o 15 6 3 4 5` sets GATE and `m 14 4 0 1 5 6 3 2` sets LENGTH. `d` covers 0 to 47, and `D` walks all 48 digit registers. **`1` to `5` pick a front panel column and `0` lights the whole panel** — see the column section above. The sketch compiles for an Arduino Uno at FLASH **18,662** / RAM **618**.
+
+#### 🔑 The dark-display order, updated for six chips
+
+`i` prints this. The new item is number 6.
+
+1. Read the supply **current**, not the voltage.
+2. Confirm every chip sits in its socket.
+3. Confirm **both** temporary chain wires are removed.
+4. Send `g` to re-send the config, then `+` to raise the intensity.
+5. Send `y 13` to light one window, then `c 1` to light one chip.
+6. 🔑 **A dark chain position AND every position after it means the DOUT to DIN link of that chip is open.** The blast radius names the break, exactly as it does on the fins and on the `'165` chain.
+7. PROGRAM and TRIGGER are not fitted and must stay dark.
+
+#### ✅ The free cross-checks this rig can now make
+
+❓ **`U25` was not fitted on 2026-12-19, so the 3-digit generalisation was never measured on a second chip. It is fitted now.** Six windows settle the open questions at no cost:
+
+- **`U25` CC3 VALUE** — a 3-digit window on `U31`, the same chip as GATE. It tests the 3-digit map on a second chip.
+- **`U13` NOTE 1** — a 2-digit window on `U5`. It tests the 2-digit map on a second chip, which 2026-12-18 left wholly assumed.
+- **`U18` NOTE 4** — registers 6 and 7. It is the only window that proves the scan limit reaches eight digits.
+- **`U20` CC1 PARAMETER** — registers 5, 6 and 7, the only 3-digit window that does not start at register 0.
+- **Chain positions 3 and 4** — `c 3` and `c 4` settle whether `U30` really sits third. ⚠️ Getting this backwards would put CC1 VALUE and CC2 PARAMETER on each other's chips, and **both are 3-digit windows with the same register layout, so a count test would look perfectly correct.** `w` or `c` is the only way to see it.
+
+**The first bench step is `w`.** It names every window at once, and a wrong number points straight at the chain order or the window map.
+
+### ✅✅ VALIDATED ON HARDWARE — all thirteen fitted windows pass, and every fault was a SOLDER SHORT *(2026-12-23)*
+
+**The human walked all five columns, found six faults, and repaired every one. All thirteen fitted windows now read correctly.** `U26` TRIGGER and `U27` PROGRAM are still waiting on sockets.
+
+🔑🔑🔑 **EVERY FAULT WAS A SHORT BETWEEN A SEGMENT PAD AND A DIGIT PAD. I CALLED FOUR OF THEM "INSIDE THE PACKAGE, REPLACE THE DISPLAY" AND THAT WAS WRONG.** My reasoning covered **opens** only: a segment-pad open kills that bar on every digit, a digit-pad open kills every bar of that digit, so I concluded a single digit-and-bar intersection had to be a dead die. **A short between a segment pad and a digit pad hits exactly one intersection, and I missed that case completely.** Four good displays were one step from the bin.
+
+#### 🔑 The mechanism, which is the reusable part
+
+During one digit's slot the MAX7219 pulls that digit's pin low to sink the common cathode. **A segment line shorted to that pin is tied to the active low node, so the segment current runs through the short into the digit sink instead of through the LED.** The bar stays dark. During every other digit's slot that digit pin is off, so the short does nothing and the bar lights normally.
+
+**So the signature of a segment-to-digit short is: one bar, one digit, everything else on the window correct.** That is the exact signature I attributed to a dead die.
+
+#### 🔑🔑 Three shorts, three signatures — the table that solved it
+
+Pad geometry read from the rev2 `.kicad_pcb`: two rows at x=0 and x=7.62, 2.54 mm pitch. 🔑 **Every digit pad sits on the pads 7-to-12 row**, so the 3-digit footprint has exactly **three** adjacent segment-to-digit pairs, and each kills a **different bar on a different digit**.
+
+| Dark bar | Digit | Pads | Bar's data bit | Chip SEG pin |
+|---|---|---|---|---|
+| bottom-left | 1 | **12 and 11** | 6 | 14 |
+| bottom-right | 2 | **9 and 10** | 1 | 15 |
+| bottom | 3 | **8 and 7** | 5 | 16 |
+
+✅ **All four of the DARK faults fit this table exactly.** It predicted `U21`, `U22` and `U24` from the one short the human found on `U20`, and the repairs confirmed it.
+
+**Bar to pad, for the whole 3-digit footprint:** top = pad 4, top-right = pad 5, bottom-right = pad 10, bottom = pad 7, bottom-left = pad 11, top-left = pad 2, middle = pad 1, dot = pad 3. **Digit 1 = pad 12, digit 2 = pad 9, digit 3 = pad 8.**
+
+⚠️ **The bar letters do NOT match the net names, and that collision cost a round of clarification.** The net the schematic calls `F` reaches the bar the datasheet calls `C`, because the displays were re-attached by hand. **Work from the pad number, never from the letter.** "Segment A" alone had three readings on this board — the top bar (pad 4), the net `*-A` (pad 11), and what was meant, the bottom bar (pad 7).
+
+#### The six faults as found
+
+| # | Window | Digit | Bar | Symptom | Pads |
+|---|---|---|---|---|---|
+| 1 | LENGTH `U14` | ❓ not recorded | top-right | **dim** | ❓ not recorded |
+| 2 | CC1 PARAMETER `U20` | 2 | bottom-right | dark | ✅ **9 and 10, confirmed by the human** |
+| 3 | CC1 VALUE `U21` | 2 | bottom-right | dark | ❓ predicted 9 and 10, not recorded |
+| 4 | CC2 PARAMETER `U22` | 3 | bottom | dark | ❓ predicted 8 and 7, not recorded |
+| 5 | CC3 PARAMETER `U24` | 1 | top-right | **flickering** | ❓ not recorded |
+| 6 | CC3 PARAMETER `U24` | 3 | bottom | dark | ❓ predicted 8 and 7, not recorded |
+
+⚠️⚠️ **ONLY FAULT 2 HAS ITS PADS ON RECORD.** The human reported the rest as "various shorts, all fixed". 🔑 **This rig has paid for that gap before** — the `~PL` patch wires of slots 5 to 8 were never recorded either, so where that net broke is still unknown. **Ask for the pads during the repair, not after.**
+
+#### ⚠️⚠️ A SHORT IS NOT ALWAYS A BLACK BAR, and I claimed it was
+
+I wrote that a short gives black and not dim, "because a short is a hard current bypass". **The dim bar on LENGTH and the flickering bar on `U24` were both shorts as well.** So:
+
+- a **low-resistance** short gives a **black** bar
+- a **high-resistance** short gives a **dim** bar
+- an **intermittent** short gives a **flickering** bar
+
+🔑 **All three symptoms are one fault class. Symptom severity reports the short's resistance, not its nature.** ⚠️ I used "black, not dim" as a diagnostic discriminator against a resistive joint, and that reasoning is void.
+
+#### ⚠️ Two geometric calls I got wrong, and they share a pad
+
+I said a short could **not** explain LENGTH's dim top-right bar, because its segment pad 5 has no digit pad beside it — pad 4 is another segment and pad 6 is absent on the 3-digit footprint. I also said `U24`'s flickering top-right bar needed pad 12 shorted to pad 5, which sit at **opposite corners 12.7 mm apart**, and called it "not an adjacent-pad short".
+
+🔑 **Both faults were the top-right bar, and the top-right bar is pad 5 on both.** Both turned out to be shorts. ❓ **So pad 5 has a short path that the footprint geometry does not predict, and the mechanism is NOT established.** Candidates, none tested: a bridge across the 7.62 mm package gap to pad 8, a whisker to a neighbouring part or track, or a leg bent under the body. ⚠️ **Until the pads are known, treat pad 5 as a position that shorts in a way this table does not cover.**
+
+#### ✅ What this bring-up settles beyond the repairs
+
+- **All six MAX7219 chips pass**, and every digit line the copper uses is exercised and good.
+- **The segment map type rule is now MEASURED, not assumed.** Every correct numeral exercises all seven bits, so thirteen correct windows confirm all three maps. **All five 2-digit windows, seven of eight 3-digit windows, and the 4-digit window.** Only `U27` is unconfirmed, and it is not fitted.
+- **Every fault was a map-independent fault.** The maps were right from the start.
+- **GATE's `6, 3, 4, 5` digit order still reads correctly** on the full six-chip chain.
+- **The column-to-window assignment is confirmed** — column 5 holds the one fitted display, as the netlist predicts. ❓ Whether column 1 is the physically leftmost is still open, because the human may have followed the printed table rather than the panel.
+
+#### ⚠️ One observation that stays open
+
+**Every one of the six faults landed on a 3-digit window.** None of the five 2-digit windows and none of the 4-digit window had one. Counting by digit, the 3-digit windows hold 21 of the 35 fitted digits, so six faults all landing there is about **5%** by chance.
+
+🔑 **Geometry does not explain it.** The 2-digit footprint has three adjacent segment-to-digit pairs as well, and the 4-digit footprint has **four**. ❓ So the cause looks like how those particular parts were soldered, not where their pads sit. **Not established.**
+
+#### Status
+
+✅ **Validated on hardware for the thirteen fitted windows.** ⚠️ Still owed: `U26` and `U27` when the sockets arrive, and the 3-digit map confirmation on `U27`. ⚠️ The whole-panel current has still never been measured.
+
+
+### Bring-up — both `'165` chains, twelve encoders and twelve push switches *(2026-12-23)*
+
+⚠️ **Status: Executed — awaiting validation.** The sketch compiles. Nothing has run on the bench.
+
+The human wired both chains to the same Uno that drives the displays. The display chain uses pins 8, 9 and 10, so there is no conflict.
+
+| Arduino pin | `J14` pad | Net |
+|---|---|---|
+| 7 | 14 | `/165_BTN_QH` |
+| 6 | 16 | `/165_BTN_SH{slash}LD` |
+| 5 | 15 | `/165_BTN_CLK` |
+| 4 | 19 | `/165_ENC_CLK` |
+| 3 | 18 | `/165_ENC_QH` |
+| 2 | 20 | `/165_ENC_SH{slash}LD` |
+
+#### The parts and the two chains, read from the rev2 netlist
+
+**`SW29` to `SW40` are twelve rotary encoders with push switches**, five pads each: `A` and `B` for the quadrature contacts, `C` to GND as their common, `S1` to the button chain and `S2` to `+3V3`.
+
+**The encoder chain is three chips.** `U8` pad 10 is GND, so `U8` is the far end. `U8` pad 9 → `U7` pad 10, `U7` pad 9 → `U6` pad 10, `U6` pad 9 → the Arduino. **So byte 0 is `U6`, byte 1 is `U7`, byte 2 is `U8`.**
+
+**The button chain is two chips.** `U10` pad 9 → `U9` pad 10, `U9` pad 9 → the Arduino. **So byte 0 is `U9`, byte 1 is `U10`.** ⚠️ `U10` pad 10 goes to `J14` **pad 13**, a header pin that reaches nothing else on this board — the chain is built to extend off-board.
+
+#### ⚠️⚠️ THE TWO SETS OF INPUTS HAVE OPPOSITE POLARITY, AND THE BUTTONS ARE ACTIVE HIGH
+
+| Input | Pull resistor | Switch goes to | Idle | Active |
+|---|---|---|---|---|
+| Encoder `A`, `B` | 4K7 pull-**up** to `+3V3` | GND, via pad `C` | **1** | **0** |
+| Push switch `S1` | 4K7 pull-**down** to GND | **`+3V3`**, via pad `S2` | **0** | **1** |
+
+🔑 **A button press reads 1 on this board.** That is the opposite of the row board buttons and the opposite of the usual convention. ⚠️ Any firmware that assumes active-low here reads twelve buttons as permanently pressed.
+
+#### ✅✅ The bit map is a STRAIGHT RUN, and it is VALIDATED ON HARDWARE (2026-12-24)
+
+74HC165 parallel inputs by chip pin: `D0`=11, `D1`=12, `D2`=13, `D3`=14, `D4`=3, `D5`=4, `D6`=5, `D7`=6. Pin 15, `CLK INH`, is tied to GND on all five chips.
+
+🔑 **Pad-to-net was read for all five chips from the rev2 PCB. Every chip carries the same straight run.** `D0` and `D1` are the A and B of the first control of that chip, `D2` and `D3` the second, `D4` and `D5` the third, `D6` and `D7` the fourth. The byte bit number equals the `D` number, because the chip presents `D7` first and the sketch builds the byte most significant bit first.
+
+**So the whole map is arithmetic. Control *n* of a chain has encoder A at bit 2*n*, encoder B at bit 2*n* plus 1, and its button at bit *n*.**
+
+| Chip | Byte | Controls, in bit order |
+|---|---|---|
+| `U6` | encoder byte 0 | NOTE 1, NOTE 2, NOTE 3, NOTE 4 |
+| `U7` | encoder byte 1 | LENGTH, VOLUME, CC1, CC2 |
+| `U8` | encoder byte 2 | CC3, ENV, PC, TRIGGER |
+| `U9` | button byte 0 | NOTE 1, NOTE 2, NOTE 3, NOTE 4, LENGTH, VOLUME, CC1, CC2 |
+| `U10` | button byte 1 | CC3, ENV, PC, TRIGGER, then four GND inputs |
+
+Bit 0 is `D0` of byte 0. Encoder bits run 0 to 23 across three chips, button bits 0 to 15 across two.
+
+✅✅ **VALIDATED ON HARDWARE 2026-12-24.** The human turned all twelve knobs and pressed all twelve push switches. Every control reports the correct name and the correct direction.
+
+⚠️⚠️ **A WITHDRAWN CLAIM. This document carried a table that put `D0` to `D3` on bits 3, 2, 1, 0, and a subsection that said the A and B order FLIPS between the two halves of each chip. BOTH WERE WRONG, and both were my own artifact.** The reversed low nibble swapped the name of each low-nibble pair and reversed its count at the same time. I read that reversal as a wiring fact about the board.
+
+🔑🔑 **THE SIGNATURE THAT FOUND IT, and it is reusable. The faults split EXACTLY along the nibble boundary.** Six controls read wrong and six read right. The six wrong ones were precisely the six on `D0` to `D3` of the three chips — NOTE 1 and NOTE 2 on `U6`, LENGTH and VOLUME on `U7`, CC3 and ENV on `U8`. The buttons split the same way. **A fault set that lands exactly on one half of every chip is a BIT-ORDER error in the reader. It is not a wiring fault in the board.** A real wiring fault has no reason to respect a nibble boundary on three chips at once.
+
+🔑 **A reversed A and B pair and a swapped pair name are ONE fault, not two.** Reading a pair backwards reports the neighbouring control and counts the wrong way together. ⚠️ So do not correct the direction by swapping A and B. That breaks the half that reads correct.
+
+#### 🔑 Two free chain integrity checks, and the sketch runs both
+
+- **Button chain bits 12 to 15 are `U10` `D4` to `D7`, which are tied to GND in copper.** They must read **0**. If they do not, the chain is miswired, unpowered, or a chip is missing. ✅ This is the kind of check that would have caught the fin 6 `QH` break in one command.
+- **Every encoder line idles high**, because of the pull-ups. A whole byte of `0x00` means that chip is unpowered, absent, or not loading. ⚠️ A single zero bit is normal — a detent can hold one contact closed.
+
+#### 🔑 The read must come BEFORE the clock, and Arduino's `shiftIn()` gets it wrong
+
+The 74HC165 presents `D7` on `Q7` as soon as the load pulse ends. Arduino's `shiftIn()` raises the clock **first**, which shifts the register, so it **loses `D7`** and returns a byte shifted by one — unless the clock already idles high. ⚠️ That is a silent one-bit rotation, not an obvious failure.
+
+✅ The sketch uses its own loop that reads the pin, then pulses the clock. It does not depend on the idle clock level.
+
+#### ✅✅ This RESOLVES the ENV-versus-GATE contradiction — both names are real
+
+The contradiction flagged earlier in this document was never a stale label. **Both names sit on the rev2 schematic, in different places.** The encoder nets say `ENV` and `PC`. The panel text says `GATE` and `PROGRAM`.
+
+Confirmed by position, not by elimination alone:
+
+| Encoder | Position | Nearest display | Display text |
+|---|---|---|---|
+| `SW38` `/ENV_A` | x=377.4, y=314.5 | `U15` at x=349.0, y=320.8 | **GATE** |
+| `SW39` `/PC_A` | x=377.4, y=336.4 | `U27` at x=353.3, y=342.7 | **PROGRAM** |
+| `SW40` `/TRIGGER_A` | x=377.4, y=358.2 | `U26` at x=348.8, y=364.6 | **TRIGGER** |
+
+✅ **The encoders also confirm the column reading.** They sit in **four** clusters, not five, because one CC encoder serves both its PARAMETER and its VALUE window. Each encoder cluster sits just to the rising-X side of the displays it drives, and the three rows line up within about 6 mm. ❓ Which end of the panel is the operator's left is still open.
+
+#### ✅✅ A CC PAIR SHARES ONE ENCODER AND ONE BUTTON, and the button picks the window (the human, 2026-12-24)
+
+🔑 **The human settled this at the bench on 2026-12-24. A press of a CC encoder's push switch changes which of that pair's two windows the knob edits.** The PARAMETER window and the VALUE window each keep their own value, so the knob changes one window and leaves the other window as it was.
+
+✅ That explains the four encoder clusters against five display columns, and it gives the three CC push switches a job. ⚠️ The other nine push switches have **no stated function**. ❓ Not decided.
+
+⚠️ **The test sketch marks the window the knob edits with a decimal point.** All six CC windows have three digits, and the 3-digit segment map leaves data bit 7 free, so the dot costs no segment. ❓ **Whether data bit 7 reaches the decimal point is NOT VERIFIED** on these reworked displays. A dot that never lights hides the marker and nothing else, because both values stay on the panel.
+
+❓ **Which name the firmware should use is still the human's call.** `GATE` is what the operator reads on the panel. `ENV` is the net name. The test sketch prints the encoder names for controls and the display text for windows, side by side, deliberately.
+
+#### The 5 V feed is safe for this test
+
+The human fed the `'165` chips from 5 V instead of `+3V3`. ✅ **The `+3V3` net on this board carries only the five 74HC165 chips, the 36 pull resistors, the twelve switch feeds at pad `S2`, five decoupling caps and `J14` pad 12.** A 74HC165 runs from 2 V to 6 V, and the Arduino reads 5 V logic directly.
+
+⚠️⚠️ **DO NOT CONNECT THE TEENSY WHILE THESE CHIPS RUN AT 5 V.** The `Q7` outputs would present 5 V to a Teensy 4.1 input, which is **not 5 V tolerant**. Put the board back on `+3V3` first.
+
+❓ **Not verified: that the five decoupling caps on `+3V3` are rated above 5 V.** Ceramic parts normally are. Read them if 5 V stays on for long.
+
+#### New serial commands
+
+| Command | What it does |
+|---|---|
+| `b` | read both chains **now** and print the raw bytes, both integrity checks, and a per-control table of A, B, step count, detents, bad transitions and button state |
+| `v` | encoder and button event log on or off, on by default |
+| `a` | zero every encoder count and error count |
+
+The sketch polls both chains **every pass of `loop()`**, so a quadrature step is not missed. A full display repaint costs about 5 ms and happens once per step period, by default every 200 ms.
+
+**Decoding.** A standard 16-entry quadrature table turns each A-and-B transition into ±1. Four steps make one detent on most parts. ⚠️ **`UP` and `DOWN` are the net sense, not a proven rotation direction** — nothing here establishes which way is clockwise.
+
+🔑 **A rising "bad transitions" count is a real diagnostic.** It counts samples where both bits moved at once, which means a missed sample, a bouncing contact, or a wrong bit in the table. A count that climbs on one encoder only points at that part.
+
+🔑 **Press and HOLD, then send `b`.** A held button appears in the static dump with no capture window to miss. This rig has had three empty captures that were indistinguishable from dead buttons.
+
+⚠️ The sketch now uses **FLASH 22,662 of 32,256, or 70%**, and RAM 706 of 2,048. Headroom is getting short on the Uno.
+
 ---
 
 ## Master Blocks
