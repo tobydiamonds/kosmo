@@ -372,6 +372,17 @@ Display encoding: **first digit = tone, second digit = octave, decimal point = s
 (MIDI 0–11) is not reachable from the panel, which is musically irrelevant but worth knowing when
 MIDI IN records a note below C0.
 
+⚠️ **A FLAT SPELLING WAS BUILT AND THEN REVERTED ON 2026-12-26, both by the human's call.** It put a
+second decimal point on the **octave** digit as a flat and spelled the five black keys C♯, E♭, F♯, A♭,
+B♭. The human read it on the panel and called it weird, so **the encoding above stands and every
+black key is a sharp**. Recorded because this repo's own lesson is to record removals, not only
+additions.
+
+🔑 **Keep the finding that made it cheap, in case it is ever revisited:** both digits of one display
+share its segment map **by construction**, because the SEG lines are the anodes and the DIG lines are
+the cathodes. So data bit 2 lights the decimal point of whichever digit the chip is scanning, and a
+second decimal point needs **no new measurement**.
+
 ### Length
 
 Decides when the note-off is sent. The value is **in units of the channel's step interval**, i.e. it
@@ -2715,6 +2726,146 @@ playheads of a drum step now cost six frames for the whole pass, not up to 48.
 ⚠️ **The digit map, by contrast, came out as the design draws it** — `U14` on digit registers 0, 1 and 2, `U19` on 3 and 4. ❓ **The `d0` to `d7` walk was not run.** The order is accepted because the count reads correctly left to right, which a wrong order would break. So **which three registers are unused is confirmed by inference, not by measurement.**
 
 🔑 **Scan limit.** The test sketch scans **8 digits** so that a digit on any register still lights. ⚠️ That is a bring-up choice, not the firmware's. Open item [`SCANLIMIT`](#open-questions) still asks for `0x05` on the **row boards**, where only `DIG_0` to `DIG_5` are wired. ✅ **The display chips now need 8 digits (`0x07`), and that is no longer a choice.** `U20` CC1 PARAMETER is fitted and sits on registers 5, 6 and 7, and `U18` NOTE 4 sits on registers 6 and 7. A digit above the scan limit never lights at all. ⚠️ `U30` and `U29` use 6 registers and `U31` and `U32` use 7, but the limit goes to every chip in one frame, so **8 is the figure for the whole chain.**
+
+---
+
+### The step settings board is in the firmware *(2026-12-26)*
+
+**Status: ✅ the board reads and paints on hardware — the human reports "seems to work", 2026-12-26.**
+⚠️ **That covers the display path and the fact that the board came alive. The list below is still
+owed:** each of the twelve encoders in both directions, each of the twelve shaft switches, the
+`U10` ground-bit chain test, the track layer, the NOTE 1 long-press reset, and the CC pair toggle.
+
+The board is mounted in the module. The firmware drives it for the **sequencer machine only**.
+
+`src/StepSettings.h` is new. It owns the hardware and the font, and it decides nothing about
+meaning — the machines doc makes encoder meaning and display formatting machine-owned, so
+`Machines::Machine` gained four virtual functions and `SequencerMachine` implements them. Every
+other machine inherits the empty default, so the board goes dark on a chord, drone or drum channel.
+
+#### What the class owns
+
+| Part | Count | Bus |
+|---|---|---|
+| MAX7219 display chips | 6 | `/MAX_DIN` pin 11 + `/MAX_CLK` pin 13, **shared with the fins**, and `/MAX_LOAD_STEP_SETTINGS` **pin 9, its own** |
+| Rotary encoders | 12 | `/165_ENC_QH` pin 1, `/165_ENC_CLK` pin 27, `/165_ENC_SH{slash}LD` pin 2 — its own chain, 3 bytes |
+| Encoder push switches | 12 | ⚠️ **the TAIL of the 160-button fin chain** — no bus of their own |
+
+🔑🔑 **THE TWO MAX7219 CHAINS SHARE DIN AND CLK, SO ONLY THE LOAD LINE CHOOSES WHICH ONE LATCHES.**
+A shift for one chain scrambles the other chain's shift registers and latches nothing there, which is
+correct. `UI::Update()` flushes the fins first and the displays second, in one thread, so the two
+never interleave. ⚠️ Any future code that writes either chain from an interrupt would break this.
+
+⚠️⚠️ **THE TWELVE SHAFT SWITCHES ARRIVE AFTER THE 160 FIN BITS, AND THAT IS NOT VERIFIED ON
+HARDWARE.** `J16` pad 7 ties `U10`'s serial input to ground, so `U10` is the far end and the read
+order is row 1 … row 10, then `U9`, then `U10`. `UI::ReadButtonsRaw()` now clocks 176 bits instead of
+160 and returns the last two bytes. 🔑 The extra 16 pulses **cannot** disturb the fins, because the
+fin bits come out first. ⚠️ The test sketch read these two chips on a separate hand-wired bus, so
+nothing yet proves the chain link through `J16`. The 2026-12-13 fin 6 finding shows that a chain link
+can be open while the board otherwise works. ✅ **There is a free integrity test and the `w` command
+prints it:** `U10` inputs D4 to D7 are tied to ground in copper, so the top nibble of that byte must
+read `0`.
+
+#### The sequencer machine's two encoder layers
+
+**Base layer — the step.** The panel was silkscreened for this machine, so no encoder is
+reinterpreted. The target step is **the held step button, or the step that the last press selected**.
+🔑 **The held step is what makes the documented gesture work at all**, because UI selects a step on
+its *release*: without it, "press and hold the step button and rotate the NOTE 1 encoder" would edit
+the step before it. ✅ A machine that uses the held step tells UI, and UI then marks that button used
+so its release does not toggle the step off again — the same rule note entry already uses.
+
+**Track layer — the channel, reached by holding a green button.** Only the four windows that carry a
+green silkscreen label act: **NOTE 4 → DIVIDER**, **LENGTH → channel LENGTH**, **VOLUME → channel
+VOLUME**, **TRIGGER → SCALE**. The other eight slots read blank, which is what the machines doc asks
+for. ✅ **A turn in this layer marks the held green button used**, so its release does not change the
+mute state — the rule that already protects the green button of a length gesture. ⚠️ A green press
+with *no* turn still enables or disables the output.
+
+#### ⚠️ Seven readings with no document behind them
+
+1. ⚠️⚠️ **THE SCALE IS NOT APPLIED TO A NOTE, SO A NOTE ENCODER STEPS ONE SEMITONE.** The manual says
+   "You can set the note to any note within the channel *Scale*", but a scale mask is relative to a
+   **root** and this machine has none — the data model holds no track key field and NOTE 1 is per
+   step. This is [open question 10](#open-questions), unimplemented on every machine, and the code
+   does not change that here.
+2. ⚠️ **ONE DETENT BELOW THE FLOOR RETURNS A FIELD TO EMPTY**, and one detent up from empty writes a
+   base value. No document gives a way to clear a field, and without this rule a NOTE 2 could never
+   be removed once it was set.
+3. ⚠️ **A STEP WHOSE VOLUME IS EMPTY READS AS DASHES**, not as the channel volume that `FireStep()`
+   would actually use. The field is empty, and the channel value is one green hold away.
+4. ⚠️ **AN EMPTY CC NUMBER TAKES 1, which is modulation**, on its first detent.
+5. ⚠️ **AN ENCODER EDIT ON A HELD STEP DOES NOT ACTIVATE THAT STEP.** Note entry does activate it. The
+   manual puts the encoder gesture under a step that has already been added.
+6. ⚠️ **A SHORT PRESS AND A LONG PRESS BOTH FIRE FOR ONE HOLD OF A SHAFT.** 🔑 This is **not** the rule
+   of the step buttons, where UI gives no release event to a button that reached `LONG_PRESS_MS`. It
+   is safe here because no shaft carries two actions that collide: the three CC shafts act on the
+   press and have no long press, and NOTE 1 does nothing on the press and resets the step on the long
+   press.
+7. ⚠️ **A 3-DIGIT WINDOW SHOWS `  7`, NOT `007`.** No document says which.
+
+#### ⚠️ Three things the code deliberately does not do
+
+- ⚠️⚠️ **THE CHANNEL LENGTH THAT THE TRACK LAYER WRITES CHANGES NOTHING ON PLAYBACK.** The manual says
+  it "override[s] the length of any steps", but the field is **never empty** — `Reset()` writes 16 —
+  so an unconditional override would make the per-step LENGTH unreachable, and the per-step LENGTH is
+  itself a documented step parameter. ❓ **The human must settle which one wins.** `GateMicros()`
+  still reads the step field only, so turning this knob is currently silent.
+- ⚠️ **THE TRIGGER BYTE IS WRITTEN AND SHOWN BUT NEVER ENFORCED.** `src/StepSettings.h` is the **first
+  place that gives `Step.Trigger` a byte encoding** — the ratio family `1.1`–`1.8` at 0 to 7 and the
+  six position values at 8 to 13. ❓ **That encoding is a reading, and a `Trigger` byte is a SAVED
+  byte. Pin it before a song file exists.**
+- ⚠️ **ONE DETENT MOVES A VALUE BY ONE, AND NOTHING ELSE.** The encoder step size is still the open UI
+  decision this document already records: velocity scaling, or push-and-turn for a coarse step. ⚠️ So
+  a 0–127 field takes **6.4 full turns** end to end. ❓ Neither answer is decided, so neither is built.
+
+#### What is implemented and correct by the documents
+
+- ✅ **The font is software and the segment map is per display type**, which is what the 2026-12-18
+  measurement and the human's generalisation ask for. Three maps cover fifteen windows.
+- ✅ **A note reads letter + octave with the decimal point as the sharp.** D and D♯ use the lowercase
+  `d`, which the document's own `d.3` example shows, because a 7-segment digit cannot form a D.
+  ⚠️ A second point on the octave digit, as a flat, was built and reverted on 2026-12-26 — see
+  [Note](#note).
+- ✅ **A velocity is stored 0–127 and shown 0–99.** 🔑 The shaft works in **display** units and writes
+  the velocity back, which is the arithmetic this document describes ("an encoder detent moves
+  velocity by 1 or 2"). The second conversion is exact, so the first turn puts an off-grid velocity —
+  such as the 103 a MIDI keyboard writes — onto the grid and nothing drifts after that.
+- ✅ **CC7 is skipped in the direction of travel.** The manual reserves it outright for the envelope,
+  so letting the operator select it would be a silent dead value.
+- ✅ **A long press of the NOTE 1 shaft resets the step.** ⚠️ It **keeps** the active state and gives an
+  active step NOTE 1 = A3, because switching a step off has its own section in the manual, so a reset
+  is read here as a reset of the *values*.
+- ✅ **A press of a CC shaft changes which of its two windows the knob edits**, and that window carries
+  a decimal point. ⚠️ **NOT VERIFIED** that data bit 7 reaches the decimal point on these reworked
+  displays. A point that never lights hides the marker and nothing else.
+- ✅ **With no step selected every window reads dashes.** A dashed window says "empty" *and* proves the
+  window is alive. A blank window and a dead chip look the same.
+
+#### ⚠️ Current, and two windows that cannot light
+
+⚠️ `R18`, `R25`, `R26`, `R27`, `R28` and `R29` are all 33 kΩ, so each chip gives ~22.5 mA per segment
+and reaches ~180 mA with all eight on. **Six chips reach ~1.08 A at full intensity**, on top of the
+fins' ~1.8 A all-white, against a 4 A supply. The firmware starts at intensity `0x04`, and `<` and `>`
+change it. ⚠️ **None of these figures is measured on this board.**
+
+⚠️ **`U26` and `U27` are NOT FITTED**, so chip `U32` drives nothing and the **PROGRAM** and **TRIGGER**
+windows stay dark. The firmware still writes them, because the frame length must match the chain.
+
+#### The bench order, cheapest first
+
+1. Send **`w`**. It prints the two switch bytes, the held shafts, the bad-transition counts and **the
+   digit registers as they went to the chips**. 🔑 It does *not* re-render what a window "should" show
+   — the `benchPattern()` fault of 2026-12-09 is exactly that trap.
+2. Read the top nibble of the `U10` byte. A set bit there is a chain fault and **no switch can be
+   trusted**, because copper ties those four inputs to ground.
+3. Press one shaft and send `w` again. A shaft that appears proves the chain link through `J16`.
+4. Select channel 1, long-press its yellow button to reach Edit mode, press one step button, then
+   read the panel. Thirteen windows must leave dashes and show that step.
+5. Turn NOTE 1 one click and read the window. ⚠️ Then send `w` and read the **bad transition count**.
+   A rising count means the poll rate is too slow or a contact bounces.
+6. Hold a green button and turn NOTE 4. Only four windows must light. Release green and confirm the
+   channel output did **not** change.
 
 ---
 ## Decisions Made

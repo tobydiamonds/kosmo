@@ -417,6 +417,41 @@ for.
 
 ❓ ALT layer: 12 slots, none defined.
 
+✅✅ **BOTH ENCODER LAYERS ARE IMPLEMENTED 2026-12-26 — `src/StepSettings.h` plus four new virtual
+functions on `Machines::Machine`. Status: Executed, awaiting validation.** ⚠️⚠️ **NOTHING HAS RUN ON
+HARDWARE.** The sequencer machine is the **only** machine that implements them; every other machine
+inherits the empty default, so the board goes dark on a chord, drone or drum channel.
+
+🔑 **The descriptor table above is NOT what was built.** The code uses four virtual functions —
+`OnEncoder`, `OnEncoderSwitch`, `OnEncoderSwitchLongPressed` and `PaintStepSettings` — and not the
+three-layer `EncoderSlot` data table. That keeps the same ownership split this section argues for
+(the panel owns the hardware, the machine owns the meaning) and it costs one `switch` per machine
+instead of a 36-row table. ❓ Whether to convert to the descriptor once a second machine needs the
+board is **not decided**, and it is cheap either way.
+
+| Layer | What it edits | How it is reached |
+|---|---|---|
+| Base | The **held** step button, or the step the last press selected | Default |
+| Track | The channel | Hold a green channel state button |
+| ALT | ❓ Still none | — |
+
+🔑🔑 **THE HELD STEP IS WHAT MAKES THE DOCUMENTED GESTURE WORK, and it is easy to miss: UI selects a
+step on its RELEASE.** Without the held step, "press and hold the step button and rotate the NOTE 1
+encoder" would edit the step *before* it. ✅ A machine that uses the held step returns `true`, and UI
+then marks that button used so its release does not toggle the step off again.
+
+**Only four of the twelve track slots act**, which is what this section asks for — NOTE 4 → DIVIDER,
+LENGTH → channel LENGTH, VOLUME → channel VOLUME, TRIGGER → SCALE. ✅ A turn in the track layer marks
+the held green button used, so its release does not change the mute state.
+
+⚠️⚠️ **THE SCALE IS NOT APPLIED TO A NOTE AND IT CANNOT BE ON THIS MACHINE.** A scale mask is relative
+to a **root**, and the sequencer has none — there is no track key field and NOTE 1 is per step. So a
+NOTE encoder steps **one semitone**. That is [open question 10](16-channel-sequencer.md#open-questions)
+and it stays open. 🔑 The chord machine does not have this problem, because its root *is* NOTE 1.
+
+Seven more readings with no document behind them, the two things the code deliberately does not do,
+and the bench order: `16-channel-sequencer.md` → "The step settings board is in the firmware".
+
 ### Chord machine
 
 | | |
