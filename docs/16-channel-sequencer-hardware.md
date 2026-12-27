@@ -4924,6 +4924,159 @@ This replaces an earlier decision that went straight to a custom board and recor
 
 What is genuinely lost by buying is **mechanical integration and long-term sourcing**, not function. Neither of those needs validating to find out whether this design works, and neither is knowable until the instrument is assembled.
 
+### ✅✅ Bring-up result — the hub works, and the power-on order was the fault *(2026-12-27)*
+
+**Status: Validated on hardware.** All three internal synths enumerate. Two of the three play.
+
+#### The fault that stopped everything
+
+The three synths were connected to the hub and nothing played. **The module itself was never at
+fault.** Its 5-pin DIN output sent correct MIDI throughout, and was **audible on a test instrument**.
+
+🔑 **The module stalled in its own start-up code whenever powered synths were present at boot.** It
+printed no banner and answered no serial command, while the serial port still enumerated — because
+the Teensy USB **device** stack starts before `setup()` runs. ⚠️⚠️ **A live COM port is therefore NOT
+evidence that the sketch runs.** The reset button did not help, because a reset reran the same
+start-up code into the same bus.
+
+The three-condition table that located it:
+
+| Hub cable on `J20` | Synths | Result |
+|---|---|---|
+| connected | on | Firmware stalls. No banner. |
+| removed | on | Firmware runs. |
+| **connected** | **off** | **Firmware runs.** |
+
+Condition 3 cleared the hub, the hub cable and `J20` in one step. Only the synth power changed.
+
+#### 🔑 The measurement — the synths back-feed the hub
+
+**2.97 V, measured on the hub with the module fully disconnected.** The only sources were the three
+synths, each on its own external supply. A self-powered device pushes voltage backwards into a hub,
+and this hub takes its power from `J20` pad 1 through `F1`. So powered synths hold part of the
+module 5 V rail up before the module starts.
+
+🔑 2.97 V is close to 3.3 V less one diode drop, which fits leakage from a synth internal 3.3 V rail
+through a protection diode onto its USB power pin. ⚠️ **That path is a reading of the number, not a
+proven mechanism.** It predicts a small current, which is consistent with `F1` not blowing.
+
+`F1` measured **5.1 V on the `J20` side, unloaded**, so it is **not open**. ⚠️ It is **not cleared**.
+This rig has two recorded false clears of chip pin 19 from unloaded readings. Only a millivolt drop
+across the part under load clears it.
+
+#### 🔑🔑 The cause — `usbHost.begin()` has no timeout
+
+Read it in the library, `USBHost_t36/ehci.cpp` line 107. On a Teensy 4.1 it holds two loops with no
+time limit:
+
+```c
+while (1) { ... if (!(n & CCM_ANALOG_PLL_USB2_LOCK)) continue; ... }   // USB2 PLL lock
+while (USBHS_USBCMD & USBHS_USBCMD_RST) { reset_count++; }            // EHCI reset
+```
+
+A bus or supply condition that upsets the host controller therefore stops the sketch for ever.
+
+⚠️ **A retry of that call is unreachable.** A call that never returns never reaches a retry counter.
+
+🔑 The same function holds `GPIO8_DR_SET = 1<<26`, which switches the Teensy's **own** USB host 5 V
+output on pad 55, through its onboard current-limited switch. **This board leaves pad 55 unconnected**
+and feeds the hub from `J20` pad 1 instead. ❓ Moving the hub 5 V wire to pad 55 would let the library
+power the hub at exactly the right moment, with no path to the 40 A rail. Three things are
+unverified: that switch's current limit, whether it tolerates the 2.97 V back-feed on its output, and
+whether pad 55 is reachable on the assembled board. **Not adopted — the firmware fix made it
+unnecessary.**
+
+#### ✅ The fix — a deferred USB host start, firmware only
+
+`setup()` no longer calls `usbHost.begin()`. The sketch prints its banner first, keeps the 5-pin DIN
+output working, and starts the host from `loop()` at **2000 ms**, with a maximum of **5 attempts**,
+retrying **only while no device has bound** *(the human's decision, 2026-12-27)*.
+
+✅ **Validated on a cold power-on with the synths switched on FIRST** — the worst order, because the
+rail sits pre-charged at 2.97 V before the module starts. All three synths bound on **attempt 1 of
+5**. **No hardware change was needed.**
+
+⚠️ The retry guards the `devices=0` fault only. It can never guard the stall.
+
+⚠️ `USB_HOST_RETRY_MS` is **3000 ms and that value is mine, not the human's and not a document's**.
+The gap must exceed one enumeration or a retry fires while a device is still binding. No enumeration
+time has been measured. **If slots appear and then vanish, raise it.**
+
+#### The three device identities
+
+| VID:PID | Device | MIDI channel | USB output |
+|---|---|---|---|
+| `1397:121C` | K-2 | 1 | ❌ **freezes the module** |
+| `1397:125F` | PRO 800 | 2 | ✅ **plays** |
+| `26A0:0040` | Neutron | 3 | ✅ **plays** |
+
+⚠️ A slot fills in **arrival order**, not by device. Bind identity to VID:PID, never to the slot.
+
+#### ⚠️⚠️ The K-2 freezes the module, and the loop is in library code
+
+`MIDIDeviceBase::write_packed()`, `USBHost_t36/midi.cpp` line 292:
+
+```c
+if (!txpipe) return;                     // an EMPTY slot is harmless
+while (1) {
+    ... if (tx1 < tx_max && ...) { ... return; }    // room in buffer 1
+    ... if (tx2 < tx_max)        { ... return; }    // room in buffer 2
+    // TODO: call yield() ??                        <- the library author's own comment
+}
+```
+
+**When both transmit buffers fill, that loop spins for ever.** A device that does not service its USB
+MIDI input never lets the host's output transfers complete, so the buffers never drain.
+
+🔑🔑 **ONE NUMBER SEPARATES A GOOD DEVICE FROM A BAD ONE: `messages read` in `i`.** The PRO 800 reached
+49 and the Neutron 1,786. **The K-2 stayed at 0 in every reading.** A device that talks back services
+its endpoints, and so it also drains the host's output.
+
+Evidence, each with the clock output off:
+
+- **K-2 alone** — froze. ⚠️ It also made no sound, but the K-2 is a semi-modular MS-20 clone, so its
+  silence is plausibly its own patch and envelope settings. **The silence is not evidence.**
+- **PRO 800 alone** — six bars, no stall, **and it played**.
+- **Neutron, with the PRO 800 still bound** — five bars, two devices together, no stall, **both played**.
+
+⚠️⚠️ **FOUR READINGS WERE WRONG AND ARE WITHDRAWN.** The 24 PPQN clock flood to USB — notes alone froze
+it at four notes a bar. The hub's split transactions. The `Transfer_t` pools. The device count. One
+device plays and another freezes on the same hub, so none of the four survives.
+
+⚠️⚠️ **SHARPENED THE SAME DAY: POWERING THE K-2 ON HALTS THE SYSTEM ALMOST AT ONCE.** The human
+reports that the module stops as soon as the K-2 is switched on, not after a period of playing. So
+the first writes to a newly bound K-2 block, rather than the transmit buffers filling gradually.
+
+✅ **RESOLVED the same day by the human: the transport WAS running.** So the block is the first
+note-on written to the newly bound slot, not the traffic around enumeration. 🔑 That means a firmware
+guard is possible in principle, but only by proving a device drains BEFORE it is trusted with a note —
+the block happens inside the library on the first write, so nothing can be recovered after it.
+
+🔑🔑 **CONSEQUENCE — THE K-2 CANNOT SHARE THE USB HUB AT ALL.** In a case where everything powers on
+together, the K-2 would halt the module on every power-up. So moving the K-2 to the 5-pin DIN output
+is **required for operation**, not a preference.
+
+#### ❓ Open — and this one matters for a finished instrument
+
+A frozen `write_packed()` takes down the **whole** instrument: the panel, the DIN output and the
+transport, recoverable only by the reset button. Our firmware cannot see it coming, because the block
+happens inside the library before any of our code runs.
+
+- ❓ **Whether to guard it in firmware.** It can be done, but not cleanly.
+- ❓ **Whether the K-2 has a USB-versus-DIN mode setting** that would make its USB input work. Not
+  checked against its manual.
+- 🔑 **The recommended split, NOT yet adopted: PRO 800 and Neutron on USB, K-2 on the 5-pin DIN
+  output.** The K-2 has a DIN MIDI IN, and the DIN path is proven audible. No hardware change and no
+  firmware change.
+- ❓ **Whether to remove `F1` and give the hub its own supply.** The back-feed is real and measured,
+  and the doc's original rule — external hub supply, `J20` pad 1 unwired — is vindicated by it. The
+  firmware fix makes it unnecessary for operation. ⚠️ **Removing `F1` alone CANNOT work**: the hub
+  takes all its power from `J20` pad 1, so the hub would go dead. `F1` is a soldered Bourns
+  **MF-RHT050**, not a clip-in part.
+- ⚠️ **Untested: everything switched on together** on one feed, which is the shipped condition. The
+  worst order passed, and simultaneous is gentler, but it has not been run.
+
+---
 ### Stage 1 — buy a hub module
 
 ⚠️ **Buy one with an external 5 V input.** This is the criterion that matters, because it removes the VHST unknown entirely rather than answering it: connect **only D+, D− and GND** to the Teensy header, power the module externally, and leave VHST unconnected. That is the same architecture as the custom board below, so anything learned in stage 1 transfers.

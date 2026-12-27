@@ -2868,6 +2868,94 @@ windows stay dark. The firmware still writes them, because the frame length must
    channel output did **not** change.
 
 ---
+### ✅✅ The USB host start is DEFERRED, and USB output plays *(2026-12-27)*
+
+**Status: Validated on hardware.** The full bench narrative, the 2.97 V back-feed measurement and the
+device table are in [`16-channel-sequencer-hardware.md`](16-channel-sequencer-hardware.md#-bring-up-result--the-hub-works-and-the-power-on-order-was-the-fault-2026-12-27).
+This section is the firmware.
+
+#### 🔑🔑 `usbHost.begin()` can never return, so `setup()` must not call it
+
+`USBHost_t36/ehci.cpp` line 107 holds two loops with **no time limit** — one waits for the USB2 PLL to
+lock, one waits for the EHCI reset. Powered synths on the hub at boot stopped the sketch inside that
+call, for ever. The module printed **no banner** and answered **no serial command**.
+
+⚠️⚠️ **A live COM port proved nothing.** The Teensy USB **device** stack starts before `setup()` runs,
+so the port enumerates and stays stable while the sketch is dead. A reset did not help either, because
+it reran the same code into the same bus.
+
+#### The split
+
+| Call | Where | What it does |
+|---|---|---|
+| `MidiController::Begin()` | `setup()` | Opens Serial2 only. 5-pin DIN MIDI works from boot. |
+| `MidiController::BeginUsbHost()` | `loop()` | Calls `usbHost.begin()`. Can stall for ever. |
+| `serviceUsbHostStart()` | `loop()` | Schedules it, prints each attempt, counts them. |
+
+✅ **DECIDED 2026-12-27 by the human:** a **2000 ms** delay and a maximum of **5 attempts**.
+
+🔑 **`Update()` now guards `usbHost.Task()`**, which must never run before `begin()` has returned —
+the controller and its memory pools do not exist until then. `PollDin()` runs from the first pass,
+because the DIN input is independent.
+
+🔑 The sketch prints a warning line and **flushes it** immediately before the call. A stall after that
+point leaves no other evidence.
+
+✅ `i` now prints `host started=` and `start attempts=n of 5`.
+
+#### 🔑🔑 The retry guards ONE fault, and it is NOT the stall
+
+**A retry of a call that never returns is unreachable code.** The counter is never reached. The retry
+therefore guards the *other* fault only: `begin()` returns and no device binds, which is the
+`devices=0 of 4` symptom. A second call is made **only while no device has bound**, which is the one
+moment at which no pool entry is in use — `begin()` re-runs `init_Device_Pipe_Transfer_memory()`, and
+that function is not written to be called twice.
+
+⚠️ **Two choices in the code are mine, not the human's and not a document's.** `USB_HOST_RETRY_MS` is
+**3000 ms** — the gap must exceed one enumeration, or a retry fires while a device is still binding,
+and no enumeration time has been measured. **If slots appear and then vanish, raise it.** And the
+module **stops after the last attempt** rather than retrying for ever, because an endless retry masks
+a real fault — the same trap as the `h` auto-config command on the fin chain.
+
+#### ⚠️⚠️ A USB device that does not drain FREEZES THE WHOLE INSTRUMENT
+
+`MIDIDeviceBase::write_packed()`, `USBHost_t36/midi.cpp` line 292, spins in a bare `while (1)` when
+both transmit buffers fill. The library author's own comment there reads `// TODO: call yield() ??`.
+🔑 An **empty** slot is harmless, because the function opens with `if (!txpipe) return;`.
+
+**The K-2 (`1397:121C`) triggers this. The PRO 800 (`1397:125F`) and the Neutron (`26A0:0040`) do not.**
+
+🔑🔑 **The indicator is `messages read` in `i`.** PRO 800 49, Neutron 1,786, **K-2 zero in every
+reading**. A device that talks back services its endpoints, and so it also drains the host's output.
+
+⚠️ A freeze takes down the panel, the DIN output and the transport at once. **Only the reset button
+recovers it.** Our firmware cannot detect it, because the block happens inside the library before any
+of our code runs.
+
+⚠️⚠️ **SHARPENED THE SAME DAY: POWERING THE K-2 ON HALTS THE SYSTEM ALMOST AT ONCE.** The human
+reports that the module stops as soon as the K-2 is switched on, not after a period of playing. So
+the first writes to a newly bound K-2 block, rather than the transmit buffers filling gradually.
+
+✅ **RESOLVED the same day by the human: the transport WAS running.** So the block is the first
+note-on written to the newly bound slot, not the traffic around enumeration. 🔑 That means a firmware
+guard is possible in principle, but only by proving a device drains BEFORE it is trusted with a note —
+the block happens inside the library on the first write, so nothing can be recovered after it.
+
+🔑🔑 **CONSEQUENCE — THE K-2 CANNOT SHARE THE USB HUB AT ALL.** In a case where everything powers on
+together, the K-2 would halt the module on every power-up. So moving the K-2 to the 5-pin DIN output
+is **required for operation**, not a preference.
+
+#### ❓ Open
+
+- ❓ **Whether to guard the blocking loop in firmware.** It can be done, but not cleanly.
+- 🔑 **The recommended split, NOT yet adopted: PRO 800 and Neutron on USB, K-2 on the 5-pin DIN
+  output.** No hardware change and no firmware change.
+- ❓ **Whether the K-2 has a USB-versus-DIN mode setting.** Not checked against its manual.
+- ⚠️ **Untested: everything switched on together** on one feed, which is the shipped condition.
+- ⚠️ **Note entry is still DIN only.** USB host remains a diagnostic input path. It feeds no step and
+  no clock.
+
+---
 ## Decisions Made
 
 | Topic | Decision |
