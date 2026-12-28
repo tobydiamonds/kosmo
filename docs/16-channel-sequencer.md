@@ -459,6 +459,193 @@ codes as the three-character strings and let the display do what it can.
 
 **Span:** envelopes and ratchets span **one step interval** — the divider-dependent step length, not a literal 16th note. A ratchet on a track with `divider = 4` therefore repeats within a quarter note.
 
+#### ✅✅ The ratchets are implemented and VALIDATED ON HARDWARE *(2026-12-28)*
+
+✅✅ **VALIDATED ON HARDWARE 2026-12-28 — the human reports "the ratchets are working".** ⚠️ **That
+covers that the repeats are audible.** Still owed: `Ra2`, `Ra3` and `Ra4` each counted, the repeats
+against a divider other than 1, and the LENGTH fraction inside a slice.
+
+
+⚠️⚠️ **THE ENVELOPE BYTE WAS WRITTEN, SHOWN AND SAVED, AND `FireStep()` NEVER READ IT. The human
+reported that the ratchets had no effect.** The `ENV` encoder set the code and the window showed
+it, so the fault looked like a playback fault and was a missing feature.
+
+- ✅ `RatchetRepeats()` in `SequencerMachine` returns 2, 3 or 4 for `Ra2`, `Ra3` and `Ra4`, and 1
+  for everything else. `FireStep()` divides **one step interval** by that count and fires the
+  first repeat. `ServiceRatchet()`, which `Tick()` calls, fires the rest on time.
+- 🔑 **The gate keeps its meaning inside a slice.** Each repeat sounds for the LENGTH fraction of
+  its own slice, so LENGTH still sets how long each hit is, and 10 tenths fills the slice.
+- 🔑 **`Tick()` sends the note-offs BEFORE the ratchet repeats.** At 10 tenths the note-off of one
+  repeat and the note-on of the next fall on the same microsecond, and a mono synth needs the
+  note-off first.
+- ⚠️ **The ratchet state is runtime state in RAM1 and it is not saved.** `Reset()`, `FlushNotes()`
+  and `Create()` all cancel it.
+- ⚠️⚠️ **`SaV` IS STILL NOT IMPLEMENTED. A `SaV` step plays as `Gat`.** The CC7 ramp needs a ramp
+  scheduler that this machine does not have.
+- ✅ **`d` now prints `env=` for each step**, so the bench can read the code without the panel.
+- ⚠️ **Executed — awaiting validation. Not run on hardware.**
+
+#### ✅ DIAGNOSED — a step reverted to A3 with nobody touching the panel *(2026-12-28)*
+
+**The report:** channel 1 running, step 16 holds G4, and it reverts to **A3** on its own. The human
+was not touching the panel.
+
+✅✅ **CONFIRMED ON HARDWARE 2026-12-28: THE REVERTING STOPPED the moment the shaft switches were
+latched off.** That closes the causal chain — the floating switch bits fired the NOTE 1 shaft long
+press, which reset the step. ⚠️ **The firmware was never at fault. The data path does not exist in
+a working state**, which the pad-to-net read below localises.
+
+🔑🔑 **ONE CODE PATH OVERWRITES A NOTE 1 THAT ALREADY HOLDS A VALUE, AND ONLY ONE:
+`SequencerMachine::OnEncoderSwitchLongPressed()`, the NOTE 1 shaft long press.** It calls
+`ResetStep()`, keeps the active state and writes `NOTE 1 = 57`, which **is A3**. Every other writer
+of 57 now writes only into an **empty** NOTE 1, or writes the key the operator played.
+
+🔑 **IT NEEDS NO STEP BUTTON.** `TargetStep()` falls back to `_selectedStepIndex`, so the gesture
+resets **the selected step**. Step 16 was the selected step, which is why that step changed.
+
+⚠️ **The suspected trigger is the shaft switch bit, and it is NOT established.** `src/StepSettings.h`
+records that **it is not verified on hardware that the switch bits arrive at the tail of the fin
+chain** — the test sketch read those two chips on a separate hand-wired bus, and the 2026-12-13 fin 6
+finding proves a chain link can be open while the board otherwise works. 🔑 **A press reads 1 on
+these switches**, so an open chain that floats high reads as **every shaft held**, and a noisy bit
+refires the long press, because a new down edge clears `_swLongFired`.
+
+**✅ Two changes went in, and neither is a fix for the cause:**
+
+- 🔑 **A bad switch chain now suppresses all twelve shafts.** `UI::Update()` runs
+  `Panel::StepSettings::SwitchChainLooksBad()` on every poll and feeds `FeedSwitches()` only when
+  it passes. It prints one line when the state changes. The test is free: **`U10` inputs D4 to D7
+  are tied to ground in copper, so that nibble must read 0.**
+- 🔑 **The reset now names itself on the serial port** — `STEP RESET by the NOTE 1 shaft long
+  press: step n`, and it says whether a step button was held or whether it took the selected step.
+  The gesture is destructive and has no undo, so it prints unconditionally.
+
+**✅✅ THE GROUND-NIBBLE TEST FIRES, AND IT ALTERNATES ON ALMOST EVERY POLL.** The human ran the new
+build on 2026-12-28 and the port filled with `LOOKS BAD` / `reads clean again`, over and over.
+
+🔑🔑 **THE READ SETTLED IT. `w` returned `last bad U9=0xFF U10=0xFF` against a live
+`U9=0x00 U10=0x00`, with `bad=12033` of `polls=19619` and `ground bits ever set=0xF0`.**
+
+✅✅ **SO ALL SIXTEEN BITS SWING TOGETHER, BETWEEN ALL ONES AND ALL ZEROS. THAT IS A FLOATING DATA
+LINE, AND IT EXCLUDES THE SECOND READING OUTRIGHT** — a wrong bit map would still show structure,
+because twelve pull-downs and four grounded inputs cannot read `0xFF`.
+
+🔑🔑🔑 **THE WIRING, READ PAD TO NET FROM `kosmo-16-channel-sequencer-main-board.kicad_pcb`, AND IT
+VINDICATES THE FIRMWARE MODEL:**
+
+| `J12` pad | Net | What it is |
+|---|---|---|
+| 13 | `GND` | Terminates the switch chain. `U10` pad 10 is its serial input |
+| **14** | **`Net-(J10-Pin_13)`** | 🔑 **The switch chain's `QH` feeds the SERIAL INPUT of the LAST FIN** |
+| 15 | `/165_CLK` | The fin chain clock. A parallel bus |
+| 16 | `/165_SH{slash}LD` | The fin chain load. A parallel bus |
+| 18, 19, 20 | `/165_ENC_*` | The encoder chain, which is separate and works |
+
+✅ **`J12` is the step settings connector, and the shaft switch chain sits IN FRONT OF THE FINS.**
+Fin button data runs `J10` → `J1` → Teensy, so a chip fed into `J10` pad 13 shifts out **after** all
+160 fin bits. **The firmware's "at the tail of the 176-bit read" model is CORRECT and the design
+supports it.** The unverified note in `src/StepSettings.h` can be closed on the wiring.
+
+🔑🔑 **SO THE FAULT IS THE ONE POINT-TO-POINT LINK, AND THE 2026-12-13 FIN 6 LESSON NAMES IT
+EXACTLY: pads 13 and 14 are the ONLY point-to-point signals on these connectors.** Everything else —
+power, ground, `/165_CLK`, `/165_SH{slash}LD`, `/MAX_CLK`, `/MAX_LOAD_STEP_SETTINGS` — is a parallel
+bus. So a partly seated connector **fails the chain link first** and leaves the board powered,
+clocked, loading and lighting. That is exactly what the bench shows: **the displays paint, the
+twelve encoders turn, and only the switch bits are dead.**
+
+🔑 **The blast radius rule holds, mirrored:** the switch chips are the furthest from the Teensy, so
+an open there hides **only** them. The 160 fin buttons are parallel-loaded and shift out first, so
+they are untouched — which is why nothing else broke.
+
+**Candidates, in order. ❓ None is measured.**
+
+1. **`J12` not fully seated**, or its pad 14 joint.
+2. **`J10` not fully seated**, or its pad 13 joint.
+3. The **`J12` pad 14 ↔ `J10` pad 13 route** on the main board.
+4. **`U9` pad 9 (`Q7`)** on the step settings board, or its joint.
+
+**The test: power off and meter continuity from `J12` pad 14 to `J10` pad 13, and from `J12` pad 14
+to `U9` chip pin 9.** ⚠️ A DMM cannot test this live — the line is a shifting data signal.
+
+✅ **One shared cause is excluded:** the button chain runs on Teensy pins 3, 4 and 5 and the two
+MAX7219 chains on 11, 13 and 10, so a display flush cannot clock the button shift registers.
+
+**What the firmware does now:**
+
+- 🔑 **The suppression LATCHES on the first bad poll** and prints **three lines once**, not one line
+  for each change. A per-poll gate was wrong here: with a 50 percent duty it still let half the
+  polls through, and the destructive NOTE 1 reset only needs one.
+- ✅ **The encoders are a SEPARATE chain** — Teensy pins 1, 27 and 2 — so turning a knob still works.
+  The latch costs only the CC pair toggle and the NOTE 1 shaft reset.
+- ✅ **`w` prints the counts:** polls, bad polls, every ground-nibble bit that has **ever** been set,
+  the two bytes of the last bad poll, and whether the shafts are latched off.
+- **A Teensy reset re-arms the shafts.**
+
+**The bench order, cheapest first:**
+
+1. **Send `w` several times and compare the binary lines.** Read which bits move.
+2. **Confirm the A3 reverting has STOPPED** now that the shafts are latched off. ⚠️ **If a step
+   still reverts to A3 with the shafts off, this whole diagnosis is WRONG** — the `STEP RESET`
+   line would then not appear either, and the cause is elsewhere.
+3. **Verify the bit map before trusting any of it** — read `U9` and `U10` pad to net from the
+   `.kicad_pcb`, never from a pin table. That is this rig's own standing rule.
+
+❓ **NOT SETTLED: whether the NOTE 1 shaft long press should require a HELD step.** Requiring one
+would make a stuck bit harmless, but it would break the documented flow, where a press selects the
+step and the shafts then act on it. **Not changed.**
+
+#### ✅ A step press takes three paths *(2026-12-28)*
+
+✅ **SETTLED BY THE HUMAN 2026-12-28.** A plain toggle switched a step **off** every time the
+operator pressed it to select it for the encoders, which made selecting an active step destructive.
+
+| The step | A plain press does |
+|---|---|
+| **Inactive** | Activate it **and** select it |
+| **Active, NOT selected** | **Select it only.** It stays active |
+| **Active and ALREADY selected** | Deactivate it |
+
+- 🔑 **Switching a step off now takes TWO presses, and the second one is the deliberate one.**
+- ⚠️ **The step STAYS SELECTED after it goes off**, so the encoders keep acting on it and a third
+  press switches it back on.
+- ✅ **`SequencerMachine` and `ChordMachine` both take this rule**, because the chord machine uses
+  the sequencer's step gestures and holds the same selected step.
+- ⚠️ **`DrumMachine` does NOT take it, and that is deliberate.** Its grid is an 8-lane hit map, a
+  press is a hit toggle, and it has no step settings editor, so two presses to clear a hit would be
+  worse. ❓ **Not confirmed with the human.**
+- ✅ **THE SELECTED-STEP BLINK NOW KEEPS THE STEP'S OWN COLOUR** on its lit phase, settled by the
+  human the same day. The press rule reads the active state, so that state must stay readable: an
+  active step blinks YELLOW against black and an inactive one blinks WHITE against black. See the
+  blink entry under [Step colours](#step-colours-in-sequencermachine).
+- ⚠️ **Executed — awaiting validation. Not run on hardware.**
+
+#### ✅ Enabling a step, and the first key of a note entry hold *(2026-12-28)*
+
+⚠️⚠️ **THE HUMAN REPORTED THAT ENABLING A STEP GAVE IT VALUES FOR ALL FOUR NOTES.** A press that
+turned a step on wrote `NOTE 1 = 57` **unconditionally** and **left NOTE 2, 3 and 4 as they were**.
+The behaviour was half preservation and half reset: a step that had once held a chord came back as
+that chord, and a NOTE 1 the operator had dialled was lost to A3 on every off-and-on cycle.
+
+**Both halves are now settled by the human, and the two decisions work together.**
+
+1. ✅ **A step keeps its values whatever its state.** Enabling writes `NOTE 1 = 57` **only into an
+   empty NOTE 1**, and it never touches NOTE 2, 3 or 4. **Switching a chord step off and on again
+   keeps the chord.** 🔑 This also stops a press destroying a NOTE 1 that the operator dialled.
+   - ⚠️ **So a step that genuinely holds four notes still shows four notes when you enable it.**
+     That is preservation working, and the human chose it over a clean start.
+2. ✅ **THE FIRST KEY OF ONE NOTE ENTRY HOLD CLEARS THE NOTES AND TAKES NOTE 1.** Each later key of
+   the **same** hold fills NOTE 2, 3 and 4, so one hold still writes a chord of four notes. 🔑 This
+   is what removes the unwanted A3: the gesture **sets** the notes instead of adding to them.
+   - ⚠️⚠️ **THIS SUPERSEDES THE MERGE RULE that the docs gave this machine.** Under the merge rule
+     the A3 stayed as NOTE 1 for ever, so one key gave **two** sounding notes, and on a mono synth
+     the operator heard the key and not the A3 — which is why it read as *"it plays the last
+     note"*.
+   - ⚠️ **THE COST: a key can no longer be ADDED to a step in a LATER hold.** One hold writes the
+     whole chord.
+   - 🔑 It is the rule `DroneMachine` already used for its cluster, so the two machines now agree.
+
+⚠️ **Executed — awaiting validation. Neither change is run on hardware.**
+
 ⚠️ **The design note on the board still reads "within the 16th note" throughout** — *"applied from the first ppqn of the 16th note to the length"*, *"repeats the sound N times within the 16th note"*. That is the superseded wording; the step-interval decision above stands. Do not re-propagate the literal 16th note into firmware. The same applies to that note's **divider table**, which still carries the broken `8 → 1/1, 16 → 2/1, 32 → 4/1` sequence corrected under [Divider](#divider).
 
 **Ramp resolution: 10 points per step.** Enough to avoid an audibly stepped ramp without flooding the port; to be fine-tuned once it can be heard.
@@ -1138,19 +1325,167 @@ instruction on the Song Manager link.
 | **Chord** | Transposes the **root note**; the channel scale then re-derives the other notes of the chord from their own settings |
 | **Drum** | **No effect** — a drum lane's NOTE 1 is a device mapping, not a pitch |
 | **Arpeggio** | ⚠️ Not covered by the manual's list. Its seed note is NOTE 1 of step 1, so transposing it is meaningful, but unstated |
-| **Drone** | ⚠️ Not covered either. Its four notes are channel-scoped, so the same question as live recording asks here |
-
-❓ **Three things the manual does not settle:**
-
-| Question | Why it matters |
-|---|---|
-| **Relative to what?** | "Transposes to the closest note relative to the incoming note" fixes the target but not the origin — the offset must be measured from something, and candidates are NOTE 1 of step 1, the lowest note in the sequence, or a fixed reference like the A3 default |
-| **Momentary or latched?** | Whether the sequence returns to pitch on note-off, or stays transposed until the next note arrives. Momentary makes it a performance gesture; latched makes it a setting |
-| **Is the transposed pitch stored?** | If it is, transposition is destructive and interacts with the [when-the-lock-is-applied](#-when-the-lock-is-applied) question. If not, it is an output-time offset and costs one field per channel |
+| **Drone** | ✅ **FOLLOWS, settled by the human 2026-12-28.** The reference is NOTE 1 of the cluster. A sounding cluster moves AT ONCE. ⚠️ No document covers it |
 
 ⚠️ **Note that this makes MIDI IN's meaning mode-dependent**, which is a clean split but has to be
 implemented as one: in **play** mode an incoming note transposes, in **edit** mode the same note is
 recorded or written to a held step. Nothing in the data path is shared except the parser.
+
+#### ✅✅✅ VALIDATED ON HARDWARE 2026-12-28
+
+**The human's words:** *"that fixed: the feedback notes, the transposition with multiple channels,
+the default midi channel — so now it is easy to get started with the sequencer machine"*.
+
+✅ **Validated:** the transposition itself, the latch, several channels following one keyboard at
+once, the `MidiInChannel = 0` default, and the self-echo guard.
+
+⚠️ **STILL OWED:** the snap on a non-chromatic scale, the clamp at the ends of the note range, the
+chord machine's root, the drone's cluster moving at once, and `T` as a bench substitute for a
+keyboard.
+
+The human asked for the feature in their own words, which turned out to describe what the manual
+already specified, and then settled every open question in one session.
+
+**The three questions this section used to list are ANSWERED, all by the human on 2026-12-28:**
+
+| Question | ✅ The answer |
+|---|---|
+| **Relative to what?** | **NOTE 1 of the first active step that holds a note**, searched from step 1 and stopping at `LastStep`. 🔑 An active step whose NOTE 1 was cleared does **not** block the search — the code skips to the next one. With no active step holding a note the channel **does not transpose** |
+| **Momentary or latched?** | ⚠️⚠️ **LATCHED. The human changed this later the same day and it SUPERSEDES the momentary answer** — see "The transposition is latched" below. 🔑 Separately, the **reference** is latched too: it re-reads only when the **note** changes, so editing the grid afterwards cannot make the pitch jump |
+| **Is the transposed pitch stored?** | **No.** It is an output-time offset, so the step data never changes. That keeps it clear of the scale-lock question entirely |
+
+**And four more decisions the manual never raised:**
+
+- 🔑 **`MidiInChannel` = 0 means ALL CHANNELS**, which is what lets one keyboard transpose several
+  channels at once. 1 to 16 listens to that one MIDI channel. ⚠️ **It is a SAVED byte — pin the
+  encoding before a song file format exists.** ✅✅ **0 IS ALSO THE DEFAULT ON EVERY CHANNEL** (the
+  human, 2026-12-28). `ChannelHelper::Reset()` used to write the channel number, so a keyboard on
+  MIDI channel 1 transposed channel 1 only. ⚠️ **MIDI OUT still defaults to the channel number**,
+  because an output must name one channel.
+- ⚠️⚠️ **OUT OF RANGE CLAMPS TO 0 OR 127.** ⚠️ **The cost is real and the human took it knowingly:**
+  at a large offset several notes of one step land on the same pitch, so chords and intervals
+  collapse at the ends of the range. ⚠️ **The chord machine's derived notes still DROP** out of
+  range, because "out-of-range values ignored" is that machine's own documented and validated rule.
+  So the root clamps and the bass can vanish. ❓ **That inconsistency is not resolved.**
+- ✅ **The drone FOLLOWS, and a sounding cluster moves AT ONCE** — note-offs for the pitches it
+  actually started, then note-ons for the new ones, in the same pass. A wait for the next gate
+  column would lag by up to one column and read as broken. ⚠️ **No document covers the drone here.**
+- ✅ **The drum machine never follows**, which the manual already settles.
+
+**How it is built:**
+
+- 🔑🔑 **A HELD-KEY STACK IN `MidiController`, not a queue.** The manual gives **last-note
+  priority**, so releasing the newest key must fall back to the key still held under it — which one
+  variable cannot do. The parser maintains the stack from **both directions** of note-on and
+  note-off, including the running-status form where a note-on of velocity 0 is a note-off. 8 slots;
+  a full stack drops the **oldest**, because the newest key is the one the operator means.
+- ✅ **USB host keys reach the stack too.** ⚠️ **AND HERE IS A GAP I FOUND: USB host MIDI was read
+  and only PRINTED — it never reached the note queue, so NOTE ENTRY IS DIN-ONLY and always has
+  been.** That is pre-existing and this change does not alter it.
+- 🔑 **The snap needs a root and this machine has none**, so the code snaps the incoming note in the
+  scale **rooted at the reference**. ❓ **That is a reading. No document names the root for this
+  snap.** With the default Chromatic scale the snap is a no-op, so it stays invisible until a scale
+  is set.
+- 🔑 **The offset applies at note-on time only.** A note that already sounds keeps its pitch and its
+  booked note-off, or the note-off would carry a pitch the instrument never started. **The ratchet
+  stores the transposed notes** for the same reason — every repeat of one step sounds at the pitch
+  the first hit used.
+- ⚠️ **Runtime state lives in the machine object** as three `int16_t`. `Channel` is frozen at 2,056
+  bytes, so it could not go there. ⚠️ The ratified decision asks for a RAM2 `ChannelRuntime`, which
+  does not exist; this follows the pattern every machine already uses.
+- ⚠️ **A channel in EDIT mode does not transpose** and drops back to its original notes. Leaving
+  Edit mode is what makes it follow again.
+- ⚠️ **Note entry still does NOT filter on `MidiInChannel`**, and this change does not alter that.
+  ❓ **Making it filter is one line and it is NOT DECIDED.** It is also a regression risk: note entry
+  is validated on hardware, and a keyboard on the wrong MIDI channel would stop writing notes.
+- ⚠️ **No LED shows that a channel is transposed.** The select row is slot 1, which has no red.
+
+#### ⚠️⚠️ THE TRANSPOSITION IS LATCHED — this SUPERSEDES the momentary answer above (2026-12-28)
+
+The human changed the rule the same day, after the first version reached the bench: *"it should
+latch the last incoming note, so I don't have to hold it on the keyboard"*.
+
+🔑 **The doc's own two readings were "momentary makes it a performance gesture, latched makes it a
+setting". The human chose the setting.**
+
+**What changed:**
+
+- 🔑🔑 **`MidiController` now holds a LATCHED note: the last note-on received, which a note-off does
+  NOT clear.** `UI::PollTranspose()` reads that instead of the newest held key.
+- 🔑 **Every note-on latches, on any MIDI channel.** The per-channel filter stays in
+  `UI::PollTranspose()`, because `MidiInChannel` is a per-channel field.
+- ✅ **The held-key stack is KEPT.** It still serves note entry and it is still the diagnostic that
+  `n` prints. ⚠️ It no longer drives the transposition.
+- 🔑🔑 **THE WAY BACK TO THE ORIGINAL NOTES IS TO PLAY THE REFERENCE NOTE**, because the offset is
+  then 0. That needs no extra control, and `n` now prints a **`ref`** column so the operator can
+  read which note that is for each channel. ⚠️ The `ref` column is read **live**: the machine
+  latched its own copy when the note arrived, so an edit to the first active step since then makes
+  the column name the **next** reference, not the one in force. The `offset` column is what plays.
+- ⚠️ **A latched note survives a stop, a reset and a machine change.** It is a setting now.
+- ⚠️ **The old escape is no longer an escape, it is the normal state.** A note-on whose note-off
+  goes missing used to latch the transposition by accident. Now every note latches by design, so
+  **`N`** is the deliberate way to drop it.
+- ❓ **No panel control drops the latch.** Only the reference note or the serial command `N` does.
+  **Not decided.**
+
+#### 🔑🔑 THE MODULE READ ITS OWN OUTPUT BACK, AND THE LATCH MADE IT COMPOUND — ✅ FIXED AND VALIDATED 2026-12-28
+
+**The symptom the human reported:** with the latch fitted, *"each round the note goes one (half?)
+step down"*.
+
+✅✅ **THE LOOP WAS REAL AND THE GUARD FIXED IT, confirmed on hardware the same day.** 🔑 **The human
+asked the question that found it: "is the usb devices' return messages being seen as valid midi
+notes?"** The answer was yes, and reading the two code paths proved it in one step.
+
+🔑🔑 **`SendNoteOn()` sends every note to EVERY USB host slot, and `PollUsb()` reads note-ons back
+from every USB host slot into the held-key stack. There was NO filter of any kind.** A USB device
+with soft thru on, or a synth that re-transmits, returns the module's own notes. ✅ **Both halves of
+that path are read from the source, not inferred.**
+
+**Why the latch is what exposed it:**
+
+> `offset_new = offset_old + (the last note of the lap − the reference note)`
+
+The last note-on of a lap becomes the transpose source, so the next lap starts from the pitch the
+last lap ended on. The offset then **walks by that difference once per lap**.
+
+🔑 **Under the momentary rule it was harmless**, because the echoed note-off emptied the held-key
+stack and the offset returned to 0. ⚠️ **The latch did not create the loop. It made it compound.**
+
+✅ **The human's own numbers fit the size:** the first step holds A3 (57) and the last step holds
+A♯3 (58), a difference of **one semitone**, which is the "one (half?) step" per lap that was heard.
+⚠️⚠️ **THE DIRECTION DOES NOT FIT AND IS NOT RESOLVED.** With the reference at 57 and the last note
+at 58 the model predicts the pitch walks **UP**, not down. A downward walk needs the reference at 58
+and the last note of the lap at 57 — which happens when **step 1 is not active**, because
+`FirstActiveNote()` skips inactive steps. ❓ **Not established. Read the `ref` column of `n`.**
+
+**The fix — a self-echo guard in `MidiController`:**
+
+- Each note the module sends is recorded with a time stamp. A matching note-on that arrives within
+  **30 ms**, on the same channel and the same pitch, is dropped. A match is **consumed**, so one
+  sent note suppresses one echo. 16 slots, because a drum channel sends 8 notes at once.
+- ✅ **It drops the echo from note entry too**, or an echo could write a note into a held step.
+- ⚠️ **THE COST:** a real key struck inside the window, on the same channel and the same pitch the
+  module just sent, is ignored. The window is short to keep that rare.
+- ⚠️ **A note-OFF is NOT guarded.** An echoed note-off can still pop a real key from the held stack.
+  That no longer moves the pitch, because the **latch** drives the transposition.
+- ✅ **`n` prints `own notes dropped as an echo`.** 🔑 **A number that climbs with no key touched
+  PROVES the loop.** A 0 means the module's output does not reach its own input.
+- ❓ **A cleaner rule was NOT taken and is not decided: let only the DIN input drive the latch.**
+  The keyboard is on DIN and the synths are on USB host. ⚠️ It would stop a USB keyboard
+  transposing, which this document records as working.
+
+**Serial:** **`n`** prints the latched note, the echo count, the held-key stack, and every channel's machine, mode,
+`MidiInChannel`, reference, live offset and whether it follows. **`N`** drops the latch and releases
+every held key. ✅ **`T` latches a TEST note with no keyboard** — it steps through 60, 64, 52, 57 and
+then off, on MIDI channel 1, and 57 is the sequencer's own default NOTE 1, so on a channel whose
+reference is 57 it gives an offset of 0. 🔑 **`T` takes the same path as a real note-on, so it proves
+`UI::PollTranspose()` and the machines.** ⚠️ **It does NOT prove the MIDI input port** — a keyboard
+is still the only test of the opto, the parser and the held-key stack.
+
+⚠️ **One consequence to keep in mind:** with `MidiInChannel = 0` on several channels, one key
+transposes all of them, **and** a channel in Edit mode with a step held takes that same key as note
+entry. One key can transpose fifteen channels and write a note into the sixteenth.
 
 ---
 
@@ -1721,6 +2056,30 @@ change the tempo by 5 BPM. `k` turns the MIDI clock output on and off.
 | `COL_STEP_INACTIVE` | `COL_WHITE` | A step inside the loop that holds no note |
 | `COL_STEP_ACTIVE` | `COL_YELLOW` | A step inside the loop that holds a note |
 | `COL_STEP_PLAYHEAD` | `COL_RED` | The step that plays now. ⚠️ **Changed from `COL_GREEN` to `COL_RED` by the human.** The change sat uncommitted on disk before the 2026-12-12 session, and that session carried it into a commit. ❓ Confirm that red is the colour you want |
+
+**The selected step blinks** *(the human's request, 2026-12-28)*. In **Edit mode** the step
+that the encoders edit blinks between **its own colour** and **black**, at `UI::BLINK_MS`,
+which is 250 ms. The same rule runs on the sequencer machine, the chord machine and the drum
+machine, because all three hold a `_selectedStepIndex` and all three take the sequencer's step
+gestures. The drone machine has no step sequence, so it has no selected step.
+
+- 🔑 **The blink reads the same constant as the channel select LED**, so the two blinks stay
+  in step from one value. `Run()` already receives `millis()`, so the blink needed no timer.
+- 🔑🔑 **THE LIT PHASE KEEPS THE STEP'S OWN COLOUR.** It first used the **machine colour**, and the
+  human changed it the same day, once the press rule began to read the active state. **That state
+  has to stay readable:** an active sequencer step blinks **yellow** against black and an inactive
+  one blinks **white** against black, so the operator can see what the next press will do. See
+  [A step press takes three paths](#-a-step-press-takes-three-paths-2026-12-28).
+- ⚠️ **The blink OVERRIDES the playhead** on its dark phase. On the lit phase the playhead colour
+  is the step's own colour, so a playhead sitting on the selected step now blinks **red** against
+  black.
+- 🔑 **A step PAST `LastStep` falls back to the MACHINE COLOUR**, because it has no colour of its
+  own and would otherwise blink black against black and vanish. A press selects any step, so the
+  encoders can edit a step outside the loop, and the operator must be able to see it.
+- ⚠️ **On the drum machine nothing edits the selected step yet**, because that machine
+  implements no encoder. The blink marks the step that the last press selected.
+- ⚠️ **No document asks for this blink.** It is the human's call of 2026-12-28.
+- ⚠️ **Executed — awaiting validation.** It is not run on hardware.
 
 ⚠️ **The playhead colour is not a free choice on this panel.** The MAX7219 intensity register
 covers one whole fin of 16 steps, so no code can dim one LED. Colour is the only control.
@@ -2775,9 +3134,27 @@ its *release*: without it, "press and hold the step button and rotate the NOTE 1
 the step before it. ✅ A machine that uses the held step tells UI, and UI then marks that button used
 so its release does not toggle the step off again — the same rule note entry already uses.
 
-**Track layer — the channel, reached by holding a green button.** Only the four windows that carry a
-green silkscreen label act: **NOTE 4 → DIVIDER**, **LENGTH → channel LENGTH**, **VOLUME → channel
-VOLUME**, **TRIGGER → SCALE**. The other eight slots read blank, which is what the machines doc asks
+✅✅ **VALIDATED ON HARDWARE 2026-12-28 — the human reports "it looks good", tested from 30 to 240
+BPM.** 🔑 That range matters: it is what proves the hold-on-the-last-active-step rule reads correctly
+at both ends, where following every step would have strobed at 240 and crawled at 30. ⚠️ **It covers
+the display only. The play-mode transposition in the same build is NOT exercised by it.**
+
+**Base layer in PLAY mode — the board follows the PLAYHEAD** *(the human, 2026-12-28)*. The windows
+show the step that is sounding, so the operator can watch a running sequence. The board is
+**read-only** there, because `OnEncoder()` refuses a channel that is not in Edit mode, which is the
+manual's own rule. 🔑 **It holds on the LAST ACTIVE STEP**, not on every step the playhead crosses — the human settled
+that the same day. An inactive step has nothing worth reading, and following every one of them
+strobed the windows for no gain, so the board now changes once for each note the channel plays.
+🔑 **It is set before the mute test, so a muted channel still shows its steps.** The display follows
+the sequence, not the MIDI output. ⚠️ **A stopped playhead falls back
+to the held or selected step**, or the board would go to dashes the moment the transport stops.
+⚠️ Only `SequencerMachine` paints this board at all, so a chord, drone or drum channel stays dark.
+⚠️ **Executed — awaiting validation.**
+
+**Track layer — the channel, reached by holding a green button.** ✅ **SIX windows carry a green
+silkscreen label since 2026-12-28**: **NOTE 1 → MIDI CH IN** (0 to 16, where **0 means ALL
+CHANNELS**), **NOTE 2 → MIDI CH OUT** (1 to 16, no "all"), **NOTE 4 → DIVIDER**, **LENGTH → channel
+LENGTH**, **VOLUME → channel VOLUME**, **TRIGGER → SCALE**. The other nine slots read blank, which is what the machines doc asks
 for. ✅ **A turn in this layer marks the held green button used**, so its release does not change the
 mute state — the rule that already protects the green button of a length gesture. ⚠️ A green press
 with *no* turn still enables or disables the output.
@@ -2795,8 +3172,31 @@ with *no* turn still enables or disables the output.
 3. ⚠️ **A STEP WHOSE VOLUME IS EMPTY READS AS DASHES**, not as the channel volume that `FireStep()`
    would actually use. The field is empty, and the channel value is one green hold away.
 4. ⚠️ **AN EMPTY CC NUMBER TAKES 1, which is modulation**, on its first detent.
-5. ⚠️ **AN ENCODER EDIT ON A HELD STEP DOES NOT ACTIVATE THAT STEP.** Note entry does activate it. The
-   manual puts the encoder gesture under a step that has already been added.
+5. ⚠️⚠️ **SUPERSEDED 2026-12-28 — A NOTE ENCODER NOW ACTIVATES THE STEP.** This code first read the
+   manual as *"an encoder edit on a held step does not activate that step"*, because the manual puts
+   the encoder gesture under a step that has already been added. 🔑🔑 **THAT READING MADE A SILENT,
+   INVISIBLE STEP, AND THE HUMAN REPORTED IT AS A BUG:** the operator dialled NOTE 1, read the value
+   in the NOTE 1 window, and heard nothing, because `FireStep()` returns on `!step.State` before it
+   sends any note. Nothing said why. ⚠️ **An inactive step is WHITE and an active step is YELLOW, 3
+   dies against 2**, which the source comment already calls hard to see, and ⚠️ **`d` printed only
+   active steps**, so neither the panel nor the serial port stated the fact.
+   - ✅ **The rule now:** a turn of a NOTE 1 to NOTE 4 encoder that leaves the step holding at least
+     one note sets `State` true. `IsNoteControl()` and `AnyNoteSet()` in `SequencerMachine` are the
+     test.
+   - ⚠️ **Clearing every note does NOT deactivate the step.** A press is the way to switch a step
+     off, and the manual gives that its own section. An active step with no note still sends its
+     program change and its CC messages, which is what `FireStep()` has always done.
+   - ✅ **`d` now prints an inactive step that holds a note, marked `(OFF, SILENT)`.** A step with no
+     note and no state is still omitted.
+   - ⚠️ **Executed — awaiting validation.** The fix is not run on hardware.
+   - ⚠️ **A SECOND CAUSE OF A SILENT STEP IS NOT EXCLUDED and it was not touched:** `FireStep()`
+     returns on `AnyNoteSounding()`, so **a gate that overruns swallows the whole of the next step**.
+     The default gate is 5 tenths, which is half a step, but the LENGTH encoder reaches 25.5 steps.
+     ❓ **If a step still falls silent with `d` showing it active, read its LENGTH first.**
+   - ❓ **ADJACENT AND NOT PERFORMED:** `OnStepButtonPressed()` writes `NOTE 1 = 57` whenever a press
+     turns a step on, which **overwrites a NOTE 1 that the operator dialled**. Switching a step off
+     and on again therefore loses its note. Writing 57 only into an empty NOTE 1 would keep both
+     behaviours. **Not changed — it is a separate decision.**
 6. ⚠️ **A SHORT PRESS AND A LONG PRESS BOTH FIRE FOR ONE HOLD OF A SHAFT.** 🔑 This is **not** the rule
    of the step buttons, where UI gives no release event to a button that reached `LONG_PRESS_MS`. It
    is safe here because no shaft carries two actions that collide: the three CC shafts act on the
@@ -2864,7 +3264,7 @@ windows stay dark. The firmware still writes them, because the frame length must
    read the panel. Thirteen windows must leave dashes and show that step.
 5. Turn NOTE 1 one click and read the window. ⚠️ Then send `w` and read the **bad transition count**.
    A rising count means the poll rate is too slow or a contact bounces.
-6. Hold a green button and turn NOTE 4. Only four windows must light. Release green and confirm the
+6. Hold a green button and turn NOTE 4. Six windows must light: MIDI CH IN, MIDI CH OUT, DIVIDER, LENGTH, VOLUME and SCALE. Release green and confirm the
    channel output did **not** change.
 
 ---
@@ -3054,7 +3454,7 @@ is **required for operation**, not a preference.
 
    *Not taken, kept for the reasoning:* **6a** MIDI clock over DIN — isolated by specification and it would have carried transport and start/stop too, but it needed a MIDI OUT in Case 1 and reopened the "MIDI IN is not a clock source" decision. **6b** in-band on the serial link — no hardware at all, but it made clock a protocol concern with a pre-emption rule and load-dependent jitter. ✅ Note the opto board **is** a MIDI input stage, so nothing built now is wasted if 6a is ever preferred. See [Where the clock crosses](#where-the-clock-crosses); tracked in [`inter-case-interconnect.md`](inter-case-interconnect.md#open-items) open item 5.
 7. **Encoder step size and coarse/fine** — velocity scaling or push-and-turn. A UI decision; see the Step-Parameter Section above. The electrical side is settled.
-8. ✅ **Transposition — largely answered 2026-10-06: it is the manual's Play Mode behaviour.** The control that was "missing" is **MIDI IN in play mode**: a note arriving on a channel's MIDI channel transposes that channel. So it is **per channel, from MIDI IN** — not per part, not from the panel, not an instruction on the link. Sequencer transposes the whole sequence, chord transposes the root, drum ignores it. ❓ Four residuals: **relative to what** the offset is measured (NOTE 1 of step 1, the lowest note, or a fixed reference), whether it is **momentary or latched**, whether the transposed pitch is **stored or applied at output**, and what **arpeggio and drone** do (the manual's list omits both). See [Play-mode transposition](#play-mode-transposition).
+8. ✅ **Transposition — largely answered 2026-10-06: it is the manual's Play Mode behaviour.** The control that was "missing" is **MIDI IN in play mode**: a note arriving on a channel's MIDI channel transposes that channel. So it is **per channel, from MIDI IN** — not per part, not from the panel, not an instruction on the link. Sequencer transposes the whole sequence, chord transposes the root, drum ignores it. ✅✅ **ALL FOUR RESIDUALS ARE ANSWERED BY THE HUMAN, 2026-12-28, and the feature is implemented:** the offset is measured from **NOTE 1 of the first active step that holds a note**, it is **LATCHED** (⚠️ changed from momentary later the same day), the pitch is **applied at output and never stored**, and the **drone follows and moves at once** while **arpeggio does not exist**. ✅✅ **VALIDATED ON HARDWARE 2026-12-28.** See [Play-mode transposition](#play-mode-transposition).
 9. ⚠️ **Scale display codes — deferred with the scale set.** Only four scales are being built first and all four codes render, so this does not bite today. It returns the moment the set grows: eight of the ten deferred codes contain **M**, **W** or **X**, and `PMa`/`PMI` already differ only by a case a 7-segment digit cannot show. Cheaper to fix at four than at fourteen. See [Scale](#scale).
 10. **When the scale lock is applied** — at note entry (destructive) or at playback (non-destructive). ✅ **The snap rule itself is answered** *(2026-10-06)*: **nearest note in the scale, ties to the lower note**, which is one rule for note entry, live recording and play-mode transposition alike. What remains is only *when* it runs. See [The snap rule](#the-snap-rule--decided) and [When the lock is applied](#-when-the-lock-is-applied).
 11. ✅ **What track-level LENGTH is — answered: it *is* `lastStep`**, 1–128, on the LENGTH encoder under green-hold.

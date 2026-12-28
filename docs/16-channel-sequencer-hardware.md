@@ -958,6 +958,41 @@ with no capture window.** ⚠️ **Every negative needs a control press in the s
 known-good row 1 button at the same time, because an empty reading and a dead button are
 indistinguishable.
 
+#### ⚠️⚠️ A THIRD DEAD BUTTON, AND THE FIRMWARE NOW MASKS IT — panel row 2, step 6 = STEP 22 *(2026-12-28)*
+
+The human reported **panel row 2, step 6** bad and asked for **every input from it to be
+disregarded**. That is **step 22** of 128, which the human confirmed.
+
+✅ **`UI::DEAD_STEPS` masks it at the source.** `ReadButtonsRaw()` clears that bit before anything
+reads the row, so the button reaches **nothing**: no press, no release, no long press, no entry in
+`PressedButtons`, and no note entry gesture. It is dead to every machine and every gesture. The list
+is a compile-time array, so another dead button is one number.
+
+⚠️⚠️ **MASKING HIDES A FAULT. A masked button reads as "never pressed", which is exactly what a
+broken button reads as.** So:
+
+- ✅ **`i` prints the masked step numbers on its FIRST line**, before anything else.
+- 🔑🔑 **THE MASK ITSELF NARROWED THE FAULT. The human reports that ignoring step 22 "helped a lot on
+  the playability".** A button that is **simply dead** costs nothing to mask, so an improvement
+  proves the button was **generating input nobody asked for** — it reads stuck, or it bounces.
+  ⚠️ **That is an inference from the symptom, not a measurement**, but it rules out the plain
+  open-circuit case that `row4` STEP 6 and `row7` STEP 9 present.
+- 🔑 **It also explains symptoms that were never attributed to it.** A spurious step press in Edit
+  mode selects a step, toggles it, and can satisfy the second button of a two-button gesture — the
+  copy gesture takes a held step plus a pressed step, so a phantom press on step 22 could copy a
+  step with nobody intending it.
+- ⚠️ **The fault is still NOT diagnosed at the pin.** ❓ **Nobody has read `s` on it.** The mask makes
+  that read impossible from the firmware, so **any diagnosis needs 22 removed from `DEAD_STEPS`
+  first.** Steps 17 to 32 are panel row 2, so this button is on the fin in **slot 4**.
+- 🔑 **The 16 LEDs share 8 anode `SEG` lines in PAIRS, and buttons have no pair structure**, so a
+  pair-shaped symptom would be LED-side, not this. ⚠️ **And a dead button leaves its LED UNTESTED,
+  not good** — the button sketch lights an LED only while that LED's own button is held.
+
+⚠️ **`row4` STEP 6 and `row7` STEP 9 are NOT masked.** Those two never read at all, so masking them
+would change nothing. ❓ **Whether panel row 2 step 6 is one of those two under a different name is
+not established** — `BOARD_NAME` labels POSITIONS, not boards, and this rig has that collision on
+record.
+
 
 #### ✅ `/165_SH{slash}LD` did not reach slots 5–8 — REPAIRED 2026-12-07, 64 buttons recovered
 
