@@ -15,7 +15,7 @@ Companion to [16-channel-sequencer.md](16-channel-sequencer.md) (behaviour) and
 | Sequencer machine | Step gestures **settled**; colour **YELLOW**; ALT layer undefined |
 | Chord machine | ✅ **IMPLEMENTED 2026-12-13, awaiting validation.** Note semantics **settled**; colour **CYAN** |
 | Drum machine | ✅ **IMPLEMENTED 2026-12-13, awaiting validation** — `src/machines/DrumMachine.h`. 8 lanes × 16; per-lane settings held on each lane head; divider channel-wide. ⚠️⚠️ **A lane is CLAMPED to 16 steps: 1–64 for each of 8 lanes needs 512 step slots and a channel holds 128.** Paging still open |
-| Arpeggio machine | **In progress** — generated from NOTE 1 + scale; pattern and octave range on the ENV encoder; pattern list `TBD` |
+| Arpeggio machine | ✅ **IMPLEMENTED 2026-12-28 — Executed, awaiting validation.** `src/machines/ArpeggioMachine.h`. Generated from the seed note plus the scale; pattern and octave range on the ENV encoder, 16 entries |
 | Drone machine | ✅ **IMPLEMENTED in firmware 2026-12-12** — `src/machines/DroneMachine.h`, awaiting hardware validation. Nine readings had no document, and the [main doc](16-channel-sequencer.md#the-drone-machine-2026-12-12) lists them. **Specified** 2026-10-05 — notes, scale lock, gate pattern, sine CC modulators, row map, colour GREEN, timing. ✅ Re-enable phase resolved 2026-10-06: **picks up the running counter** |
 | Chord machine colour | ✅ **CYAN** *(2026-10-06)* |
 | Arpeggio machine colour | ✅ **MAGENTA** *(2026-10-06)*. Cycle order: sequencer → chord → drone → arpeggio → drum |
@@ -764,13 +764,43 @@ keeps its silkscreen and changes its meaning. ⚠️ **ENV must not use the enve
 here** — `Gat` / `SaV` / `Ra2`–`Ra4` are meaningless on this machine, and the 4-digit ENV window has
 to render pattern codes instead.
 
-❓ **Still open:** the pattern list itself (the manual's `TBD`, "the usual suspects"), colour, what
-the grid shows and whether a generated note can be overridden, and whether `length` caps the
-generated run.
+✅✅ **EVERY OPEN ITEM IS NOW ANSWERED** *(2026-12-28)*, and the machine is implemented.
 
-⚠️ **Live recording sharpens the override question** *(manual, 2026-10-06)*. A note quantised to the
-closest step has nowhere obvious to land on a machine whose step data is an **output** — it either
-reseeds NOTE 1 of step 1, or is ignored. See
+🔑🔑 **THE NOTE SOURCE IS THE NOTES OF A STEP, NOT ONE SEED NOTE.** An active step that holds notes
+sets the **pool**, and the selected algorithm runs on that pool until another active step holds
+different notes, or until keys arrive on MIDI IN. ✅ **The human specified this on 2026-12-28.**
+
+⚠️⚠️ **THAT CORRECTS THIS DOCUMENT.** The reading above — *"NOTE 1 of step 1 seeds it; the channel
+scale supplies the rest"* — is **narrower than the manual**, which says *"The **4 notes** and the
+scale will be the foundation of which notes to be in the arpeggio."* 🔑 **The manual has precedence,
+and a first version built from this document's narrower reading was rejected on the bench.**
+
+| Item | ✅ The answer |
+|---|---|
+| The pattern list | **Four directions at four octave ranges, 16 entries** — `Up1`–`Up4`, `dn1`–`dn4`, `Ud1`–`Ud4`, `dU1`–`dU4` |
+| The colour | Already **magenta** |
+| What the grid shows | **The sequencer's step line.** A step holds a chord, and a press takes the sequencer's three-path rule, because the operator must be able to place one |
+| Whether a generated note can be overridden | 🔑 **The question dissolves.** Nothing is generated into the step data — the steps hold what the operator entered |
+| Whether `length` caps the run | **`LastStep` is the grid length.** ⚠️ It does **not** cap the pattern: the arpeggio position is **continuous and the grid loop does not reset it**, which is the human's own rule |
+
+🔑 **The pattern is a PER-STEP value**, in that step's `Envelope` byte, which the manual points at:
+*"uses the ENV to decide patterns"*. So each chord can carry its own algorithm, and the ENV encoder
+edits the selected step exactly as on the sequencer.
+
+🔑 **On this machine a key SETS THE POOL, so it does not transpose.** A note cannot carry both
+meanings.
+
+❓ **Still open:** whether the sequencer's CC and TRIGGER encoder handling should be carried across —
+those bytes still PLAY on an arpeggio channel, but no panel control reaches them.
+
+⚠️ The full implementation record, the readings that had no document behind them, and a real defect
+found in `Music::Snap()` are in
+[main doc → The arpeggio machine](16-channel-sequencer.md#-the-arpeggio-machine--the-fifth-and-last-machine-2026-12-28).
+
+⚠️ **Live recording's landing place is now settled for this machine** *(2026-10-06 question,
+answered 2026-12-28)*. The step data is an **INPUT** again, so a note has an obvious place to land:
+it writes the chord of the step, exactly as on the sequencer. 🔑 The question only existed while the
+step data was read as an output. See
 [main doc open question 32](16-channel-sequencer.md#raised-by-the-manuals-2026-10-06-revision).
 
 

@@ -1324,7 +1324,7 @@ instruction on the Song Manager link.
 | **Sequencer** | Transposes the **whole sequence**, to the nearest scale note relative to the incoming note. Ties go to the **lower** note — the same [snap rule](#the-snap-rule--decided) as everywhere else. **Single note only:** with several held, the **last** one is used; the sequencer does not transpose by chords |
 | **Chord** | Transposes the **root note**; the channel scale then re-derives the other notes of the chord from their own settings |
 | **Drum** | **No effect** — a drum lane's NOTE 1 is a device mapping, not a pitch |
-| **Arpeggio** | ⚠️ Not covered by the manual's list. Its seed note is NOTE 1 of step 1, so transposing it is meaningful, but unstated |
+| **Arpeggio** | ⚠️⚠️ **IT DOES NOT TRANSPOSE, AND THAT IS DELIBERATE.** On the arpeggio a key SETS THE NOTE POOL, so it cannot also transpose — the human asked for incoming MIDI notes as a pool source on 2026-12-28. `SetTransposeSource()` is overridden to do nothing. ⚠️ A first version of that machine DID follow, and this supersedes it. See [The arpeggio machine](#-the-arpeggio-machine--the-fifth-and-last-machine-2026-12-28) |
 | **Drone** | ✅ **FOLLOWS, settled by the human 2026-12-28.** The reference is NOTE 1 of the cluster. A sounding cluster moves AT ONCE. ⚠️ No document covers it |
 
 ⚠️ **Note that this makes MIDI IN's meaning mode-dependent**, which is a clean split but has to be
@@ -2595,6 +2595,169 @@ Compiles at FLASH **62,712** / RAM1 variables **88,672**.
 ⚠️ **Not exercised:** every item above, plus eight lanes firing on one step against the twelve
 sounding slots, and two lanes that address the same voice note.
 
+### ✅✅ The arpeggio machine — the FIFTH and last machine *(2026-12-28)*
+
+`src/machines/ArpeggioMachine.h`. The colour is **MAGENTA**. ⚠️⚠️ **NOTHING HERE HAS RUN ON
+HARDWARE — status is Executed, awaiting validation.**
+
+🔑🔑 **THE OPERATOR ENTERS CHORDS AND THE MACHINE BREAKS THEM INTO NOTES.** An active step that
+holds notes sets the **pool**. The selected algorithm then runs on that pool **until another active
+step holds different notes**, or until keys arrive on MIDI IN.
+
+✅✅ **The human specified this on 2026-12-28, after reading a first version on the bench:**
+
+> *"it uses the notes define on the step and runs the selected algorithm on those until a step with
+> other notes is active or incoming midi notes - also it should not restart at the end of the grid -
+> the grid is only to indicate that the playhead is moving"*
+
+#### ⚠️⚠️ This SUPERSEDES two decisions taken earlier the same day
+
+The first version **generated** the notes from one seed note and **wrote them into the step data**,
+and its grid was **read-only**. Both are gone:
+
+| Superseded | Now |
+|---|---|
+| The step data is an **output**. The machine fills NOTE 1 of every step | 🔑 **The step data is an INPUT.** Nothing is written into it. A swap to the arpeggio **keeps** the step pattern and reads it as chords, like the chord machine and unlike the drone |
+| The grid is **read-only**; a press only selects | **The grid takes the sequencer's step gestures**, because the operator must be able to place a chord. Inactive → activate and select; active, not selected → select only; active and selected → deactivate |
+| The pattern is a **channel** value, in step 1's `Envelope` byte | 🔑🔑 **The pattern is a PER-STEP value**, in that step's own `Envelope` byte, which the manual itself points at: *"uses the ENV to decide patterns"*. Each chord can carry its own algorithm, and the ENV encoder edits the selected step exactly as on the sequencer |
+| A seed note plus the scale is the note source | 🔑 **"The 4 NOTES and the scale will be the foundation"** — which is the manual's own sentence. The machines doc's *"NOTE 1 of step 1 seeds it"* was narrower than the manual, and **the manual has precedence** |
+
+🔑 **I filled a planning gap with a confident guess and it reached the bench.** The manual named four
+notes and I built one seed, because the machines doc's narrower reading was easier to see. That is
+the same failure the chord machine's triad had on 2026-12-13.
+
+#### 🔑🔑 The arpeggio position is continuous
+
+**The grid loop does not reset it.** A 16-step run with a 22-note cycle keeps walking across the
+loop point. That is the human's own rule, and it is what separates this version from the first,
+where the phrase was cut at the loop point and six notes of a chromatic cycle were never heard.
+
+⚠️ **A new chord DOES restart the pattern at position 0.** The human's rule covers the **end of the
+grid**, not a chord change, and a new chord that began in the middle of the old pattern would be
+hard to read. ⚠️ **That is a reading.**
+
+🔑 **The pool changes only on a DIFFERENT note set.** The human's words are *"until a step with other
+notes is active"*, so an active step holding the **same** chord changes nothing and the arpeggio
+keeps walking. A step that merely repeats the chord does not restart it.
+
+⚠️ `Reset()` — a transport stop or the RESET jack — **does** restart the arpeggio. A stop is not the
+grid wrapping.
+
+#### The pattern list
+
+✅ **Four directions at four octave ranges, 16 entries**, chosen by the human. `code = direction × 4
++ (octaves − 1)`:
+
+| Code | Name | What it does |
+|---|---|---|
+| 0–3 | `Up1`–`Up4` | Climb the ladder, then start again at the bottom |
+| 4–7 | `dn1`–`dn4` | Descend the ladder, then start again at the top |
+| 8–11 | `Ud1`–`Ud4` | Up then down. Neither end repeats. The manual's `ud1` |
+| 12–15 | `dU1`–`dU4` | Down then up. Neither end repeats |
+
+**The ladder** is the pool, then the pool one octave up, and so on — four notes across four octaves
+is sixteen rungs. The up-down cycle is **`2 × (rungs − 1)`**, which is the arithmetic the manual's
+worked example fixes.
+
+⚠️ **READING — the display text.** A 7-segment digit cannot form a capital D, so `dn` and `dU` are
+lowercase, the rule this firmware already uses for the note names D and D sharp.
+
+⚠️ **A swap from the sequencer reinterprets the `Envelope` byte.** A sequencer step set to `Ra2`
+holds 2, which reads as `Up3` here. The machine **keeps** the byte, as the chord machine keeps
+NOTE 2–4. ❓ **Whether a swap should clear it is not decided.**
+
+#### The scale
+
+✅ **The human chose the snap on 2026-12-28:** each note of the chord moves to the **nearest note of
+the scale, ties to the lower note**. That is the snap rule settled on 2026-10-06 and used by the
+chord machine. With the default **Chromatic** scale the snap is a no-op, so a chord plays as entered.
+
+⚠️ **READING — the ROOT of the snap is NOTE 1 of that step.** A scale mask is relative to a root and
+a step has no root field, so NOTE 1 serves, which is what the chord machine does.
+
+🔑 **The pool is SORTED from the lowest note up**, so the ladder climbs whatever order the operator
+entered the notes in. Duplicates are dropped, because two equal rungs would repeat one note.
+
+#### ⚠️⚠️ A real defect found while building this — `Music::Snap()` cannot take a negative offset
+
+🔑🔑 **`Music::Snap()` guards the low side with `low >= 0`, so a negative offset only ever snaps
+UPWARD**, and `(uint8_t)(negative % 12)` reads the wrong pitch class. Every caller until now passed a
+positive offset — the chord machine's `+4` and `+7`, and its scale degrees of 1 and up — so the
+limit had never bitten.
+
+🔑 **A chord on this machine can hold a note BELOW NOTE 1**, which is exactly the case that breaks.
+`ArpeggioMachine::SnapKeepingOctave()` splits the offset into whole octaves plus a pitch class of
+0–11, snaps the pitch class and puts the octaves back, which also **keeps each note in its own
+octave**.
+
+⚠️ **`Music::Snap()` itself is NOT changed**, because its other callers depend on what it does today.
+A warning now sits on the function. ❓ **Whether to fix it there instead is not decided.**
+
+#### MIDI IN sets the pool, so it no longer transposes
+
+🔑🔑 **ON THIS MACHINE A KEY SETS THE POOL, SO IT CANNOT ALSO TRANSPOSE.** The human asked for *"or
+incoming midi notes"* as a pool source, and a note cannot carry both meanings. ⚠️⚠️ **This supersedes
+the transposition table row that said the arpeggio follows**, written earlier the same day.
+`SetTransposeSource()` is overridden to do nothing and `TransposeReference()` returns −1.
+
+⚠️ **READING — the keys are HELD, not latched.** While any key is down the held keys are the pool.
+Releasing every key returns the pool to the grid, and the chord that is already playing keeps
+playing until the next active step with a different chord. ⚠️ **Note the inconsistency: the module's
+transposition is LATCHED and this input is momentary.** ❓ **Not decided.**
+
+⚠️ Keys are read **only in Play mode**. In Edit mode they go to note entry, which writes the chord of
+the held step. ⚠️ It does **not** filter on `MidiInChannel`, which matches note entry and differs
+from the transposition. ❓ **Not decided.**
+
+#### The controls
+
+| Gesture | What it does |
+|---|---|
+| Press a step | The sequencer's three-path rule. Edit mode only |
+| **Green + step** | Sets `LastStep`, the grid length |
+| Step + step | **Copies** the step. One assignment copies the chord **and** its pattern |
+| Step **long press** | 🔑 **The same as a press.** It MUST do something — UI gives no release event to a button that reached `LONG_PRESS_MS`, so an empty handler DISCARDS the press. That trap made the drone's gate row look dead on 2026-12-12. ⚠️ This machine has no ALT layer, unlike the sequencer |
+| Hold a step, play keys | Writes the chord of that step, up to four notes. The first key of one hold **clears** it, so the gesture **sets** the chord. The velocity writes the step volume |
+| NOTE 1–4 encoders | The four notes of the chord, one semitone per detent |
+| **ENV encoder** | The **pattern** of the selected step, wrapping through all 16 |
+| LENGTH, VOLUME, PROGRAM | The selected step's gate, velocity and program change |
+| Track layer (green held) | The same six windows the sequencer paints — MIDI CH IN, MIDI CH OUT, DIVIDER, LENGTH, VOLUME, SCALE |
+
+⚠️ **The three CC encoders and TRIGGER do nothing on this machine, and that is a GAP, not a
+decision.** Those bytes **do still play** — `FireStep()` sends them from the step under the playhead
+— but there is no panel path to set them on an arpeggio channel. ❓ Whether to carry the sequencer's
+CC pair handling across is **not decided**.
+
+#### What else is a reading, and what is unresolved
+
+- ⚠️ **One arpeggio note per step interval.** No document gives the arpeggio rate. The grid advances
+  at the same rate, which is what makes the human's *"the grid indicates that the playhead is
+  moving"* true.
+- 🔑 **The CCs and the program change come from the step the PLAYHEAD is on.** The **note** comes from
+  the pool, which another step may have set. The **gate and the velocity come from the step that set
+  the pool**, so a chord carries its own note length.
+- ⚠️ `ApplyArpeggioDefaults()` writes **one note and nothing else** — A3 into step 1, and only while
+  step 1 holds no note at all. Without one chord a new arpeggio channel would be silent.
+- ⚠️ **The universal overlap rule applies here too**, so a gate longer than one step silences the
+  notes it covers. The default gate is **0.5 of a step**.
+- ⚠️ **A step holds four notes, so the manual's exact five-note Pentatonic Minor run is NOT reachable
+  from one step.** ❓ Whether that matters is the human's call.
+- ❓ **`Channel.Length` versus `LastStep` is still ambiguous across the docs.** This machine reads
+  `LastStep` for the grid length and the **step's** LENGTH for the gate, while the chord machine
+  reads `Channel.Length` as a gate. **Confirm.**
+
+**Serial:** **`4`** is a bench fixture — Pentatonic Minor, divider 1, a `Ud1` chord of C3 D♯3 F3 G3
+on step 1 and a second `Ud1` chord of G3 A♯3 C4 on step 9, so the pool change can be heard. **`d`**
+prints the pool, its source, the pattern, the rungs, the cycle, the live position, **the next eight
+notes read from that position**, and every chord on the grid with the pool each one would set —
+all read back through the machine's own functions rather than from a literal list. **`t`** cycles
+**sequencer → chord → drone → arpeggio → drum**, the documented order, with all five entries for the
+first time. `9` and `8` refuse an arpeggio channel.
+
+Compiles at FLASH **79,864** / RAM1 variables **101,184**. The 16 arpeggio objects cost about 4 kB
+of RAM1.
+
+
 ### 🔑 Three bench findings on the drum machine, and one fixed defect *(2026-12-13)*
 
 The human ran the drum machine on the bench and reported three things. One was a real
@@ -2878,7 +3041,7 @@ Each item below was needed to write the code. Each one is a gap in the plan, not
   button, then press a yellow button. See
   [the machine gesture](#the-machine-gesture-is-implemented-2026-12-12). The serial command
   `t` still works and does the same thing on the selected channel.
-- ✅ **The chord machine** *(2026-12-13)* and **the drum machine** *(2026-12-13)* are implemented — see [The chord machine](#the-chord-machine-2026-12-13) and [The drum machine](#the-drum-machine-2026-12-13). **One machine is still missing — the arpeggio.**
+- ✅✅ **ALL FIVE MACHINES NOW EXIST.** The chord machine and the drum machine *(2026-12-13)*, and the **arpeggio machine** *(2026-12-28)* — see [The chord machine](#the-chord-machine-2026-12-13), [The drum machine](#the-drum-machine-2026-12-13) and [The arpeggio machine](#-the-arpeggio-machine--the-fifth-and-last-machine-2026-12-28).
 
 #### ✅ The machine gesture is implemented *(2026-12-12)*
 
@@ -2893,7 +3056,7 @@ changes no mute state, because `UI` already marks every held button of a gesture
 
 | Point | What the code does |
 |---|---|
-| The cycle order | ⚠️ **Sequencer, chord, drone, drum, and back.** FOUR entries, not five, as of 2026-12-13. `nextMachineType()` in the sketch is the whole order, and the arpeggio is missing |
+| The cycle order | ✅ **Sequencer, chord, drone, arpeggio, drum, and back.** ALL FIVE entries as of 2026-12-28, which is the documented order. `nextMachineType()` in the sketch is the whole order |
 | When it commits | ⚠️ **On each press.** ✅ The human asked for this on 2026-12-12 |
 | A long press of yellow | It cycles **one time** and it does **not** change the mode |
 | The channel | ❓ The channel of the **yellow** button |
@@ -3481,7 +3644,7 @@ is **required for operation**, not a preference.
 24. **Only the `1.m` row of the ratio trigger grid is defined** — `1.1`–`1.8`, "one pass in every *m*". Whether `2.3`-style conditions ("the 2nd pass of every 3") exist is unstated. See [Trigger](#trigger).
 25. ✅ **How a channel's machine is selected — answered: green held + yellow pressed**, cycling colours, committed on green release. See [Selecting a Channel's Machine](#selecting-a-channels-machine). Two follow-ons remain: the **cycle order**, and the two unassigned colours (OQ 28).
 26. **Drum lane paging** — the manual's own `TBD`: a lane of up to 64 steps needs a way to reach pages 2–4, and nothing on the panel is assigned to it.
-27. **The arpeggio pattern list** — the manual's `TBD`, "the usual suspects". Each entry sets both a direction pattern and an octave range (`ud1` = up-down, one octave).
+27. ✅✅ **ANSWERED BY THE HUMAN 2026-12-28 — four directions at four octave ranges, 16 entries.** `Up1`–`Up4`, `dn1`–`dn4`, `Ud1`–`Ud4`, `dU1`–`dU4`, encoded as `direction × 4 + (octaves − 1)`. The manual left it as `TBD`, "the usual suspects". ⚠️ **The pattern code is a SAVED byte in step 1's `Envelope`** — pin the encoding before a song file format exists. See [The arpeggio machine](#-the-arpeggio-machine--the-fifth-and-last-machine-2026-12-28).
 28. ✅ **Machine colours and cycle order — answered 2026-10-06.** Chord is **cyan**, arpeggio is **magenta**, and the cycle runs **sequencer → chord → drone → arpeggio → drum**, wrapping. Red is spent on the edit blink and white on the step grid, so neither is a machine colour. ⚠️ **One bring-up item survives:** cyan and magenta are both *mixed* colours sharing one current setting across the three dies, so the brightness trim decides whether **cyan reads distinctly from blue and white** — a measurement, not a planning question. See [Selecting a Channel's Machine](#selecting-a-channels-machine).
 29. ✅ **The drone's gate phase on re-enable — answered 2026-10-06: it picks up the running counter.** The module's general in-phase rule wins; the drone section's "starts when enabled" wording was the outlier and is corrected in the [machines doc](16-channel-sequencer-machines.md#drone-machine). Enabling a drone mid-run joins the bar where the other channels are, so a re-enable never shifts the phrase.
 
